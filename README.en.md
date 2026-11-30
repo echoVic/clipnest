@@ -74,6 +74,14 @@ Build a local macOS preview: `go tool mygo build -platform darwin/universal -ski
 - [Image text validation](docs/image-text-validation.md)
 - [CHANGELOG](CHANGELOG.md): the changes in each version
 
+## Support
+
+If Clipnest is useful to you, feel free to buy me a coffee — any amount is welcome.
+
+<img src="https://clipnest.echovic.com/assets/support/wechat.png" alt="WeChat Pay QR code" width="200">
+
+Tips are voluntary gifts — they do not buy goods or services and do not unlock any features.
+
 ## License
 
 [MIT](LICENSE), © 2026 echoVic.
