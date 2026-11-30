@@ -74,6 +74,14 @@ node --test web/*.test.mjs
 - [图片文字验证记录](docs/image-text-validation.md)
 - [CHANGELOG](CHANGELOG.md)：各版本变化
 
+## 打赏
+
+如果 Clipnest 帮到了你，可以扫码请我喝杯咖啡，金额随意。
+
+<img src="https://clipnest.echovic.com/assets/support/wechat.png" alt="微信收款码" width="200">
+
+打赏为自愿馈赠，不提供任何商品或服务，也不解锁任何功能。
+
 ## 许可证
 
 [MIT](LICENSE)，© 2026 echoVic。
