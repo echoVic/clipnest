@@ -14,7 +14,7 @@ if [ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" ]; then
   exit 1
 fi
 
-profile=clipnest-notary
+profile=${CLIPNEST_NOTARY_PROFILE:-notary}
 stash=clipnest-notary-app-password
 
 identity=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
