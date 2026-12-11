@@ -9,14 +9,16 @@ import (
 
 func winVSettingsView() *preferencesView {
 	v := settingsView()
-	v.state.Platform, v.state.Shortcut = "windows", "Ctrl Alt V"
-	v.tab = shortcutsTab
+	v.updateState(func(s *PreferencesState) {
+		s.Platform, s.Shortcut = "windows", "Ctrl Alt V"
+	})
+	v.tab.Set(shortcutsTab)
 	return v
 }
 
 func TestPreferencesWinVSwitchIsOnlyOnWindows(t *testing.T) {
 	v := settingsView()
-	v.tab = shortcutsTab
+	v.tab.Set(shortcutsTab)
 	if tt := ui.NewTester(v.draw, 620, 580); tt.HasText("用 Win+V 打开 Clipnest") {
 		t.Fatal("Win+V switch shown on macOS")
 	}
@@ -41,7 +43,7 @@ func TestPreferencesWinVSwitchAsksBeforeRestartingExplorer(t *testing.T) {
 	}
 	// Escape cancels the dialog, not the window.
 	tt.Key(0, ui.KeyEscape)
-	if len(changes) != 0 || closed != 0 || v.confirmWinV {
+	if len(changes) != 0 || closed != 0 || v.confirmWinV.Peek() {
 		t.Fatal("Escape did not cancel", changes, closed)
 	}
 	tt.Click("用 Win+V 打开 Clipnest")
@@ -55,7 +57,7 @@ func TestPreferencesWinVSwitchAsksBeforeRestartingExplorer(t *testing.T) {
 
 func TestPreferencesWinVSwitchTurnsOffWhatItTurnedOn(t *testing.T) {
 	v := winVSettingsView()
-	v.state.WinV = winVAdded
+	v.updateState(func(s *PreferencesState) { s.WinV = winVAdded })
 	changes := []bool{}
 	v.actions.winV = func(on bool) { changes = append(changes, on) }
 	tt := ui.NewTester(v.draw, 620, 580)
@@ -73,7 +75,7 @@ func TestPreferencesWinVSwitchTurnsOffWhatItTurnedOn(t *testing.T) {
 		t.Fatal(changes)
 	}
 	// Turning off a V the user had disabled restarts nothing.
-	v.state.WinV = winVKept
+	v.updateState(func(s *PreferencesState) { s.WinV = winVKept })
 	tt.Frame()
 	tt.Click("用 Win+V 打开 Clipnest")
 	if tt.HasText("重启资源管理器并关闭") || !tt.HasText("仍保持停用") {
@@ -86,9 +88,9 @@ func TestPreferencesWinVSwitchTurnsOffWhatItTurnedOn(t *testing.T) {
 // group rather than at the end of the list.
 func TestPreferencesShortcutsNoticeShowsAboveThePanelShortcuts(t *testing.T) {
 	v := winVSettingsView()
-	v.notice, v.failed = "资源管理器仍占用 Win+V，请注销后重新登录再试", true
+	v.setNotice("资源管理器仍占用 Win+V，请注销后重新登录再试", true)
 	tt := ui.NewTester(v.draw, 620, 580)
-	notice, ok := tt.Find(v.notice)
+	notice, ok := tt.Find(v.notice.Peek())
 	if !ok {
 		t.Fatal("notice missing", tt.Texts())
 	}
@@ -100,7 +102,9 @@ func TestPreferencesShortcutsNoticeShowsAboveThePanelShortcuts(t *testing.T) {
 
 func TestPreferencesWinVNoticeShowsWhyWinVDoesNotWork(t *testing.T) {
 	v := winVSettingsView()
-	v.state.WinV, v.state.WinVNotice = winVAdded, "资源管理器仍占用 Win+V"
+	v.updateState(func(s *PreferencesState) {
+		s.WinV, s.WinVNotice = winVAdded, "资源管理器仍占用 Win+V"
+	})
 	if tt := ui.NewTester(v.draw, 620, 580); !tt.HasText("资源管理器仍占用 Win+V") {
 		t.Fatal("notice missing", tt.Texts())
 	}

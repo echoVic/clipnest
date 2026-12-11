@@ -8,6 +8,7 @@ import { looksLikeMarkdown, renderMarkdown } from './markdown.js';
 import { preferencesTabs, preferencesExclusions, preferencesPrivacy } from './preferences.js';
 import { imageTextPreview, imageTextSetting } from './image-text.js';
 import { entryDialogs } from './entry-dialogs.js';
+import { setupSplitPane, setupDemoResize } from './layout.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -80,6 +81,11 @@ function header() {
   const pin = state.pinned ? '取消钉住' : '钉住面板', pinTitle = `${pin}（⌘P）`;
   $('#pin').title = ctrlPlatform() ? ctrlKeys(pinTitle).replace(/（ /g, '（') : pinTitle;
   $('#pin').setAttribute('aria-label', pin); $('#pin').setAttribute('aria-pressed', String(!!state.pinned));
+  const fs = state.fullscreen ? '还原窗口大小' : '全屏显示', fsTitle = `${fs}（⌘⇧F）`;
+  $('#fullscreen').replaceChildren(icon(state.fullscreen ? 'shrink' : 'expand'));
+  $('#fullscreen').title = ctrlPlatform() ? ctrlKeys(fsTitle).replace(/（ /g, '（') : fsTitle;
+  $('#fullscreen').setAttribute('aria-label', fs); $('#fullscreen').setAttribute('aria-pressed', String(!!state.fullscreen));
+  $('#panel').classList.toggle('fullscreen', !!state.fullscreen);
   $('#record-pause').checked = !!state.paused;
   $('#record-pause').disabled = busy;
   $('#destination').textContent = state.target ? `粘贴到 ${state.target}` : '选中后可复制';
@@ -728,6 +734,11 @@ async function togglePin() {
   try { applyState(await call('SetPinned', state.session, !state.pinned)); } catch (err) { toast(message(err)); }
 }
 $('#pin').onclick = togglePin;
+async function toggleFullscreen() {
+  if (busy) return;
+  try { applyState(await call('SetFullscreen', state.session, !state.fullscreen)); } catch (err) { toast(message(err)); }
+}
+$('#fullscreen').onclick = toggleFullscreen;
 async function dismiss() {
   if (busy) return;
   invalidateSearch(); ++detailVersion; clearTimeout(queryTimer); queryScheduled = true;
@@ -848,6 +859,8 @@ $('#reopen').onclick = async () => {
 };
 $('#list').addEventListener('scroll', () => { listScroll.schedule(); }, { passive: true });
 new ResizeObserver(scheduleRender).observe($('#list'));
+setupSplitPane({ workspace: $('#workspace'), splitter: $('#splitter'), storage: localStorage, body: document.body, onResize: scheduleRender });
+if (demo) setupDemoResize({ panel: $('#panel'), handles: $$('.resize-handle'), body: document.body, onResize: scheduleRender });
 $('#list').addEventListener('wheel', event => {
   if (busy || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
   event.preventDefault(); const step = wheel.consume(event.deltaY, event.deltaMode, performance.now());
@@ -876,6 +889,7 @@ document.addEventListener('keydown', event => {
     case 'search': $('#search').focus(); break;
     case 'settings': $('#settings').click(); break;
     case 'pin': togglePin(); break;
+    case 'fullscreen': toggleFullscreen(); break;
     case 'menu': toggleMenu(); break;
     case 'menu-move': moveMenuFocus(action.delta); break;
     case 'select': select(moveIndex(pages.selected, action.delta, pages.total)); if (!typing) $('#list').focus({ preventScroll: true }); break;

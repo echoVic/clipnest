@@ -10,8 +10,10 @@ import (
 
 func privacyView() (*preferencesView, *[]PrivacySettings) {
 	v := settingsView()
-	v.tab = 1
-	v.state.Privacy = PrivacySettings{Secrets: secretsMask, ClearSync: true, Ignore: []string{`^\d{6}$`}}
+	v.tab.Set(1)
+	v.updateState(func(s *PreferencesState) {
+		s.Privacy = PrivacySettings{Secrets: secretsMask, ClearSync: true, Ignore: []string{`^\d{6}$`}}
+	})
 	saved := &[]PrivacySettings{}
 	v.actions.savePrivacy = func(s PrivacySettings) { *saved = append(*saved, s) }
 	return v, saved
@@ -58,8 +60,8 @@ func TestPreferencesIgnoreRuleInput(t *testing.T) {
 	}
 	tt.Type("(unclosed")
 	tt.Click("添加")
-	if len(*saved) != 0 || !v.failed || v.notice == "" || v.ignoreDraft != "(unclosed" {
-		t.Fatal("invalid rule was saved or the draft was lost", *saved, v.notice)
+	if len(*saved) != 0 || !v.failed.Peek() || v.notice.Peek() == "" || v.ignoreDraft.Peek() != "(unclosed" {
+		t.Fatal("invalid rule was saved or the draft was lost", *saved, v.notice.Peek())
 	}
 	tt.Click("添加忽略规则")
 	tt.Key(ui.Cmd, ui.KeyA)
@@ -69,16 +71,14 @@ func TestPreferencesIgnoreRuleInput(t *testing.T) {
 	if len(*saved) != 1 || !reflect.DeepEqual((*saved)[0], want) {
 		t.Fatal("rule not added on Enter", *saved)
 	}
-	if v.ignoreDraft == "" {
+	if v.ignoreDraft.Peek() == "" {
 		t.Fatal("draft cleared before the save succeeded")
 	}
-	state := v.state
-	state.Privacy = want
-	v.setState(state)
-	if v.ignoreDraft != "" {
-		t.Fatal("saved rule left in the input", v.ignoreDraft)
+	v.updateState(func(s *PreferencesState) { s.Privacy = want })
+	if v.ignoreDraft.Peek() != "" {
+		t.Fatal("saved rule left in the input", v.ignoreDraft.Peek())
 	}
-	v.busy = true
+	v.busy.Set(true)
 	tt.Frame()
 	tt.Click("移除 (?i)internal")
 	if len(*saved) != 1 {
@@ -88,7 +88,7 @@ func TestPreferencesIgnoreRuleInput(t *testing.T) {
 
 func TestPreferencesIgnoreRulesEmptyState(t *testing.T) {
 	v, _ := privacyView()
-	v.state.Privacy.Ignore = []string{}
+	v.updateState(func(s *PreferencesState) { s.Privacy.Ignore = []string{} })
 	tt := ui.NewTester(v.draw, 520, 1600)
 	if !tt.HasText("尚未添加规则") {
 		t.Fatal("empty rule list has no hint", tt.Texts())

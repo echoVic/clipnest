@@ -9,8 +9,8 @@ import (
 
 func TestPreferencesImageTextSwitchesRecognition(t *testing.T) {
 	v := settingsView()
-	v.tab = 1
-	v.state.Storage.ImageText = true
+	v.tab.Set(1)
+	v.updateState(func(s *PreferencesState) { s.Storage.ImageText = true })
 	changes := []bool{}
 	v.actions.imageText = func(on bool) { changes = append(changes, on) }
 	tt := ui.NewTester(v.draw, 520, 1400)
@@ -20,13 +20,13 @@ func TestPreferencesImageTextSwitchesRecognition(t *testing.T) {
 	if err := tt.Click("识别图片文字"); err != nil || !reflect.DeepEqual(changes, []bool{false}) {
 		t.Fatal("switch did not turn recognition off", changes, err)
 	}
-	v.state.Storage.ImageText = false
+	v.updateState(func(s *PreferencesState) { s.Storage.ImageText = false })
 	tt.Frame()
 	tt.Click("识别图片文字")
 	if !reflect.DeepEqual(changes, []bool{false, true}) {
 		t.Fatal("switch did not turn recognition on", changes)
 	}
-	v.busy = true
+	v.busy.Set(true)
 	tt.Frame()
 	tt.Click("识别图片文字")
 	if len(changes) != 2 {
@@ -43,7 +43,8 @@ func TestPreferencesImageTextNeedsSQLiteOnMacOSAndWindows(t *testing.T) {
 		{"linux", "sqlite", "图片文字识别仅适用于 macOS 和 Windows"},
 	} {
 		v := settingsView()
-		v.tab, v.state.Platform, v.state.Storage.Backend = 1, c.platform, c.backend
+		v.tab.Set(1)
+		v.updateState(func(s *PreferencesState) { s.Platform, s.Storage.Backend = c.platform, c.backend })
 		v.actions.imageText = func(bool) { t.Fatal("unavailable setting dispatched a change") }
 		tt := ui.NewTester(v.draw, 520, 1400)
 		if !tt.HasText(c.note) {
@@ -59,8 +60,11 @@ func TestPreferencesImageTextNeedsSQLiteOnMacOSAndWindows(t *testing.T) {
 // say what is missing below the switch.
 func TestPreferencesImageTextShowsTheWindowsLanguageNote(t *testing.T) {
 	v := settingsView()
-	v.tab, v.state.Platform, v.state.Storage.ImageText = 1, "windows", true
-	v.state.ImageTextNote = "未安装中文文字识别，截图中的中文可能识别不出。"
+	v.tab.Set(1)
+	v.updateState(func(s *PreferencesState) {
+		s.Platform, s.Storage.ImageText = "windows", true
+		s.ImageTextNote = "未安装中文文字识别，截图中的中文可能识别不出。"
+	})
 	changes := []bool{}
 	v.actions.imageText = func(on bool) { changes = append(changes, on) }
 	tt := ui.NewTester(v.draw, 520, 1400)
@@ -70,7 +74,7 @@ func TestPreferencesImageTextShowsTheWindowsLanguageNote(t *testing.T) {
 	if err := tt.Click("识别图片文字"); err != nil || !reflect.DeepEqual(changes, []bool{false}) {
 		t.Fatal("Windows switch did not turn recognition off", changes, err)
 	}
-	v.state.ImageTextNote = ""
+	v.updateState(func(s *PreferencesState) { s.ImageTextNote = "" })
 	tt.Frame()
 	if tt.HasText("未安装中文文字识别") {
 		t.Fatal("stale language note")

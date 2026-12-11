@@ -22,6 +22,7 @@ type targetApp struct {
 type nativeBridge struct {
 	user32   *syscall.LazyDLL
 	kernel32 *syscall.LazyDLL
+	dwmapi   *syscall.LazyDLL
 }
 
 // Password managers and other apps that own sensitive copies publish this
@@ -32,6 +33,7 @@ func openNative() (*nativeBridge, error) {
 	return &nativeBridge{
 		user32:   syscall.NewLazyDLL("user32.dll"),
 		kernel32: syscall.NewLazyDLL("kernel32.dll"),
+		dwmapi:   syscall.NewLazyDLL("dwmapi.dll"),
 	}, nil
 }
 
@@ -120,6 +122,26 @@ func (n *nativeBridge) acquireForeground() func() {
 // suspendAnimation is a macOS-only hand-off detail; the pinned panel never
 // hides to give up the keyboard on Windows.
 func (*nativeBridge) suspendAnimation(uintptr) func() { return func() {} }
+
+func (n *nativeBridge) setCornerRadius(hwnd uintptr, radius float64) {
+	if hwnd == 0 || n.dwmapi == nil {
+		return
+	}
+	const (
+		dwmwaWindowCornerPreference = 33
+		dwmwcpDoNotRound            = 1
+		dwmwcpRound                 = 2
+	)
+	proc := n.dwmapi.NewProc("DwmSetWindowAttribute")
+	if proc.Find() != nil {
+		return
+	}
+	pref := int32(dwmwcpDoNotRound)
+	if radius > 0 {
+		pref = dwmwcpRound
+	}
+	proc.Call(hwnd, dwmwaWindowCornerPreference, uintptr(unsafe.Pointer(&pref)), 4)
+}
 
 // Activate brings the window the panel opened from back to the foreground.
 // AttachThreadInput satisfies SetForegroundWindow's foreground lock.

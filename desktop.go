@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -32,7 +33,8 @@ type PanelState struct {
 	// Sequence counts the entries a running paste sequence has left; 0 when none runs.
 	Sequence int `json:"sequence"`
 	// Pinned keeps the panel up when it loses the keyboard and after a paste.
-	Pinned bool `json:"pinned"`
+	Pinned     bool `json:"pinned"`
+	Fullscreen bool `json:"fullscreen"`
 }
 type PasteResult struct {
 	Copied  bool   `json:"copied"`
@@ -82,9 +84,17 @@ type Desktop struct {
 	quitting              bool
 	// pinned keeps the panel up; hiding it unpins. handingOff marks the brief
 	// hide that takes the keyboard from a pinned panel on macOS.
-	pinned     bool
-	handingOff bool
-	stop       chan struct{}
+	pinned          bool
+	handingOff      bool
+	panelLayoutPath string
+	panelSize       mygo.Size
+	panelSizeDirty  bool
+	panelSizeTimer  *time.Timer
+	panelLayoutMu   sync.Mutex
+	fullscreen      bool
+	restoreBounds   mygo.Rectangle
+	placingPanel    bool
+	stop            chan struct{}
 }
 
 func (d *Desktop) snapshot() PanelState {
@@ -98,7 +108,7 @@ func (d *Desktop) snapshot() PanelState {
 		ClipboardAccess: d.clipboardAccess,
 		Target:          d.target.Name, Platform: runtime.GOOS, Notice: d.notice, Shortcut: d.shortcut,
 		Storage: d.StorageStatus(), Version: applicationVersion(), Sequence: d.sequenceRemaining(),
-		Pinned: d.pinned,
+		Pinned: d.pinned, Fullscreen: d.fullscreen,
 	}
 }
 func (d *Desktop) State() (s PanelState) { mygo.RunOnMain(func() { s = d.snapshot() }); return }

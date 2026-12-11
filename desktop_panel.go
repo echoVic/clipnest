@@ -23,14 +23,17 @@ func (d *Desktop) ready() {
 	}
 	d.clipboardAccess = d.n.ClipboardAccess()
 	d.sequence = d.newSequence()
+	size := d.effectivePanelSize()
 	d.win = mygo.NewWindow(mygo.WindowOptions{
 		Title: "Clipnest · 剪贴板历史", URL: "/",
-		Width: panelWidth, Height: panelHeight,
-		Panel: true, Hidden: true, Frameless: true, DisableResize: true,
+		Width: size.Width, Height: size.Height,
+		MinWidth: panelMinWidth, MinHeight: panelMinHeight,
+		Panel: true, Hidden: true, Frameless: true,
 		Transparent: true, BackgroundColor: "#00000000", CornerRadius: panelRadius,
 	})
 	d.win.SetMenu(mygo.NewMenu(nil))
 	d.win.OnHide(d.hidden)
+	d.win.OnResize(d.panelResized)
 	d.win.OnBlur(func() {
 		if hideOnBlur(d.busy, d.permissionActive(), d.pinned) {
 			d.hide()
@@ -75,6 +78,15 @@ func (d *Desktop) hidden() {
 		return
 	}
 	d.pinned = false
+	wasFullscreen := d.fullscreen
+	d.fullscreen = false
+	d.restoreBounds = mygo.Rectangle{}
+	if wasFullscreen && d.win != nil && !d.win.IsDestroyed() {
+		d.win.SetResizable(true)
+		if d.n != nil {
+			d.n.setCornerRadius(d.win.NativeHandle(), panelRadius)
+		}
+	}
 	d.cancelPermission()
 	if d.cancelView == nil && d.view == nil && !d.loading {
 		return
@@ -133,12 +145,7 @@ func (d *Desktop) reload() PanelState {
 }
 
 func panelBounds(area mygo.Rectangle) mygo.Rectangle {
-	width, height := min(panelWidth, area.Width), min(panelHeight, area.Height)
-	return mygo.Rectangle{
-		X:     area.X + max(0, (area.Width-width)/2),
-		Y:     area.Y + max(0, (area.Height-height)/3),
-		Width: width, Height: height,
-	}
+	return panelBoundsFor(area, defaultPanelSize())
 }
 
 // Reopening the app or a second instance presents the existing panel. Only
@@ -158,11 +165,15 @@ func (d *Desktop) openPanel() {
 	d.target = d.n.Target()
 	d.capture()
 	area := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).WorkArea
-	bounds := panelBounds(area)
+	bounds := panelBoundsFor(area, d.effectivePanelSize())
 	// Keep the frame rebuild before Show: moving a hidden WKWebView between
 	// displays previously left stale compositing tiles.
+	d.placingPanel = true
+	d.win.SetResizable(true)
+	d.n.setCornerRadius(d.win.NativeHandle(), panelRadius)
 	d.win.SetSize(bounds.Width, bounds.Height)
 	d.win.SetPosition(bounds.X, bounds.Y)
+	d.placingPanel = false
 	// Windows denies SetForegroundWindow for a while after auto-paste handed
 	// the foreground to another app. Sharing that thread's input queue makes
 	// Show/Focus take the foreground instead of leaving the panel hidden.
@@ -251,9 +262,8 @@ func (d *Desktop) registerShortcuts() {
 }
 
 func (d *Desktop) shortcutPressed() {
-	if d.preferences != nil && d.preferences.view.recordingShortcut && d.preferences.win.IsVisible() {
+	if d.preferences != nil && d.preferences.view.recordingShortcut.Get() && d.preferences.win.IsVisible() {
 		d.preferences.view.submitShortcut(d.shortcutAccelerator)
-		d.preferences.win.Invalidate()
 		return
 	}
 	d.show()

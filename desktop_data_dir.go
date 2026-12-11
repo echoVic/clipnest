@@ -71,7 +71,7 @@ func (d *Desktop) changeDataDir(t moveTarget) error {
 
 // pickDataDir asks for a folder and then whether to move there.
 func (p *preferencesWindow) pickDataDir() {
-	if p.view.busy {
+	if p.view.busy.Peek() {
 		return
 	}
 	start := filepath.Dir(p.desktop.data.dir)
@@ -82,7 +82,7 @@ func (p *preferencesWindow) pickDataDir() {
 			Directory: true, CreateDirectories: true, DefaultPath: start,
 		})
 		if err != nil {
-			p.win.Update(func() { p.view.notice, p.view.failed = err.Error(), true })
+			p.win.Update(func() { p.view.setNotice(err.Error(), true) })
 			return
 		}
 		if len(paths) > 0 {
@@ -96,10 +96,10 @@ func (p *preferencesWindow) chooseDataDir(picked string) {
 	t, err := p.desktop.dataMoveTarget(picked)
 	p.win.Update(func() {
 		if err != nil {
-			p.view.notice, p.view.failed = err.Error(), true
+			p.view.setNotice(err.Error(), true)
 			return
 		}
-		p.view.notice = ""
+		p.view.notice.Set("")
 		p.view.askMove(t)
 	})
 }
@@ -109,11 +109,11 @@ func (p *preferencesWindow) moveData(t moveTarget) {
 	if t.existing {
 		progress, done = "正在重启…", "正在重启…"
 	}
-	if p.view.busy {
+	if p.view.busy.Peek() {
 		return
 	}
 	p.run(func() error { return p.desktop.changeDataDir(t) }, done, false)
-	if p.view.busy {
-		p.view.notice, p.view.failed = progress, false
+	if p.view.busy.Peek() {
+		p.view.setNotice(progress, false)
 	}
 }

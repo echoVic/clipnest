@@ -361,6 +361,21 @@ test('the pin button pins the panel and follows the state', async t => {
   assert.equal(ui.get('#pin').attributes['aria-label'], '取消钉住');
 });
 
+test('the fullscreen button toggles fullscreen and updates its label and class', async t => {
+  const ui = await app(t);
+  const toggled = [];
+  const origToggle = ui.get('#panel').classList.toggle;
+  ui.get('#panel').classList.toggle = (cls, on) => { toggled.push([cls, on]); origToggle.call(ui.get('#panel').classList, cls, on); };
+  ui.bridge.handle = (method, args) => method === 'SetFullscreen' ? { ...ui.state(), fullscreen: args[1] } : undefined;
+  assert.equal(ui.get('#fullscreen').attributes['aria-pressed'], 'false');
+  await ui.get('#fullscreen').onclick(); await ui.settle();
+  assert.deepEqual(ui.calls.find(c => c.method === 'SetFullscreen').args, [1, true]);
+  assert.equal(ui.get('#fullscreen').attributes['aria-pressed'], 'true');
+  assert.equal(ui.get('#fullscreen').title, '还原窗口大小（⌘⇧F）');
+  assert.equal(ui.get('#fullscreen').attributes['aria-label'], '还原窗口大小');
+  assert.deepEqual(toggled.at(-1), ['fullscreen', true]);
+});
+
 const lastDetail = ui => ui.calls.filter(c => c.method === 'Detail').at(-1).args.join();
 
 test('a copy while the panel shows reloads it and keeps the selected entry in place', async t => {

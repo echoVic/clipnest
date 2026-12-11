@@ -174,7 +174,7 @@ func (d *Desktop) OpenPreferences() {
 }
 
 func newPreferencesWindow(d *Desktop) *preferencesWindow {
-	p := &preferencesWindow{desktop: d, view: &preferencesView{}}
+	p := &preferencesWindow{desktop: d, view: newPreferencesView()}
 	v := p.view
 	v.actions = preferencesActions{
 		shortcut: func(accelerator string) {
@@ -182,7 +182,7 @@ func newPreferencesWindow(d *Desktop) *preferencesWindow {
 		},
 		appearance: func(source mygo.ThemeSource) {
 			if err := d.SetAppearance(source); err != nil {
-				v.notice, v.failed = err.Error(), true
+				v.setNotice(err.Error(), true)
 			}
 		},
 		pause: func(paused bool) {
@@ -230,7 +230,7 @@ func newPreferencesWindow(d *Desktop) *preferencesWindow {
 			switch {
 			case on:
 				success = "已开启，按 Win+V 打开 Clipnest"
-			case v.state.WinV == winVKept:
+			case v.state.Peek().WinV == winVKept:
 				success = "已关闭"
 			}
 			p.run(func() error { return d.setWinV(on) }, success, false)
@@ -243,8 +243,8 @@ func newPreferencesWindow(d *Desktop) *preferencesWindow {
 		importData:     p.importData,
 		update:         d.CheckForUpdates,
 		close: func() {
-			if !v.busy {
-				v.recordingShortcut = false
+			if !v.busy.Peek() {
+				v.recordingShortcut.Set(false)
 				p.win.Hide()
 			}
 		},
@@ -259,14 +259,13 @@ func newPreferencesWindow(d *Desktop) *preferencesWindow {
 	p.win.SetMenu(mygo.NewMenu(nil))
 	p.win.OnFocus(p.refresh)
 	p.win.OnBlur(func() {
-		v.recordingShortcut = false
-		p.win.Invalidate()
+		v.recordingShortcut.Set(false)
 	})
-	p.win.OnHide(func() { v.recordingShortcut = false })
+	p.win.OnHide(func() { v.recordingShortcut.Set(false) })
 	p.win.OnClose(func(e *mygo.CloseEvent) {
 		if !d.quitting {
 			e.PreventDefault()
-			if !v.busy {
+			if !v.busy.Peek() {
 				p.win.Hide()
 			}
 		}
@@ -284,22 +283,22 @@ func (p *preferencesWindow) run(work func() error, success string, resetRetentio
 // work says it did. Work that returns "" and no error says nothing, as a
 // canceled dialog.
 func (p *preferencesWindow) report(progress string, work func() (string, error), resetRetention bool) {
-	if p.view.busy || p.desktop.busy || p.desktop.quitting {
+	if p.view.busy.Peek() || p.desktop.busy || p.desktop.quitting {
 		return
 	}
-	p.view.busy, p.view.notice, p.view.failed = true, progress, false
-	p.win.Invalidate()
+	p.view.busy.Set(true)
+	p.view.setNotice(progress, false)
 	go func() {
 		success, err := work()
 		p.win.Update(func() {
-			p.view.busy = false
-			p.view.failed = err != nil && !errors.Is(err, errPermissionCanceled)
+			p.view.busy.Set(false)
+			failed := err != nil && !errors.Is(err, errPermissionCanceled)
 			if errors.Is(err, errPermissionCanceled) {
-				p.view.notice = ""
+				p.view.setNotice("", false)
 			} else if err != nil {
-				p.view.notice = err.Error()
+				p.view.setNotice(err.Error(), failed)
 			} else {
-				p.view.notice = success
+				p.view.setNotice(success, false)
 				if resetRetention {
 					p.view.retentionDirty = false
 				}
@@ -311,7 +310,4 @@ func (p *preferencesWindow) report(progress string, work func() (string, error),
 
 func (p *preferencesWindow) refresh() {
 	p.view.setState(p.desktop.preferencesState())
-	if p.win != nil {
-		p.win.Invalidate()
-	}
 }

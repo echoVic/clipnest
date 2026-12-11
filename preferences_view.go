@@ -3,10 +3,10 @@ package main
 import (
 	"errors"
 	"math"
-	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -37,48 +37,74 @@ type preferencesActions struct {
 }
 
 type preferencesView struct {
-	state             PreferencesState
+	state             *ui.Signal[PreferencesState]
 	actions           preferencesActions
-	tab               int
-	recordingShortcut bool
-	busy              bool
-	notice            string
-	failed            bool
-	maxMiB            float64
-	keepDays          float64
-	maxEntries        float64
+	tab               *ui.Signal[int]
+	recordingShortcut *ui.Signal[bool]
+	busy              *ui.Signal[bool]
+	notice            *ui.Signal[string]
+	failed            *ui.Signal[bool]
+	maxMiB            *ui.Signal[float64]
+	keepDays          *ui.Signal[float64]
+	maxEntries        *ui.Signal[float64]
 	retentionDirty    bool
-	retentionShown    int
-	confirmClear      bool
-	confirmWinV       bool
+	confirmClear      *ui.Signal[bool]
+	confirmWinV       *ui.Signal[bool]
 	winVTarget        bool
-	confirmMove       bool
+	confirmMove       *ui.Signal[bool]
 	moveTarget        moveTarget
-	ignoreDraft       string
+	ignoreDraft       *ui.Signal[string]
 }
 
-// retentionField keys a retention field by the times setState replaced the
-// fields' values (retentionShown). A NumberInput shows a value the app sets
-// one build late (MyGo 0.9 and 0.10), after an import replaced the policy
-// say; under a new key it's built afresh and shows the value at once.
-type retentionField struct {
-	name  string
-	shown int
+func newPreferencesView() *preferencesView {
+	return &preferencesView{
+		state:             ui.NewSignalFunc(PreferencesState{}, nil),
+		tab:               ui.NewSignal(0),
+		recordingShortcut: ui.NewSignal(false),
+		busy:              ui.NewSignal(false),
+		notice:            ui.NewSignal(""),
+		failed:            ui.NewSignal(false),
+		maxMiB:            ui.NewSignal(0.0),
+		keepDays:          ui.NewSignal(0.0),
+		maxEntries:        ui.NewSignal(0.0),
+		confirmClear:      ui.NewSignal(false),
+		confirmWinV:       ui.NewSignal(false),
+		confirmMove:       ui.NewSignal(false),
+		ignoreDraft:       ui.NewSignal(""),
+	}
 }
 
-func (v *preferencesView) setState(s PreferencesState) {
-	v.state = s
+func (v *preferencesView) setState(next PreferencesState) {
+	v.state.Set(next)
 	if !v.retentionDirty {
-		r := s.Storage.Retention
-		shown := [3]float64{float64(r.MaxMiB), float64(r.KeepDays), float64(r.MaxEntries)}
-		if shown != [3]float64{v.maxMiB, v.keepDays, v.maxEntries} {
-			v.maxMiB, v.keepDays, v.maxEntries = shown[0], shown[1], shown[2]
-			v.retentionShown++
+		r := next.Storage.Retention
+		v.maxMiB.Set(float64(r.MaxMiB))
+		v.keepDays.Set(float64(r.KeepDays))
+		v.maxEntries.Set(float64(r.MaxEntries))
+	}
+	if rule := strings.TrimSpace(v.ignoreDraft.Peek()); rule != "" && containsString(next.Privacy.Ignore, rule) {
+		v.ignoreDraft.Set("")
+	}
+}
+
+func containsString(items []string, target string) bool {
+	for _, item := range items {
+		if item == target {
+			return true
 		}
 	}
-	if rule := strings.TrimSpace(v.ignoreDraft); rule != "" && slices.Contains(s.Privacy.Ignore, rule) {
-		v.ignoreDraft = ""
-	}
+	return false
+}
+
+func (v *preferencesView) updateState(fn func(*PreferencesState)) {
+	next := v.state.Peek()
+	fn(&next)
+	v.setState(next)
+}
+
+func (v *preferencesView) setNotice(msg string, failed bool) {
+	v.notice.Set(msg)
+	v.failed.Set(failed)
 }
 
 var preferenceTabs = []struct {
@@ -93,87 +119,106 @@ var preferenceTabs = []struct {
 
 const shortcutsTab = 3
 
-func preferencesTheme(c *ui.Context) ui.Theme {
-	theme := *c.Theme()
-	theme.Accent, theme.AccentHover, theme.AccentPressed = ui.Hex("#7864da"), ui.Hex("#8976e3"), ui.Hex("#6551c6")
-	if theme.Dark {
-		theme.Accent = ui.Hex("#b0a0ef")
-	}
-	c.SetTheme(&theme)
-	return theme
+func applyPreferencesTheme(c *ui.Context) {
+	light := *ui.LightTheme().WithAccent(s.Hex("#7864da"))
+	light.AccentHover, light.AccentPressed = s.Hex("#8976e3"), s.Hex("#6551c6")
+	dark := *ui.DarkTheme().WithAccent(s.Hex("#b0a0ef"))
+	dark.AccentHover, dark.AccentPressed = s.Hex("#8976e3"), s.Hex("#6551c6")
+	c.SetThemes(&light, &dark)
 }
 
-func (v *preferencesView) draw(c *ui.Context) {
-	theme := preferencesTheme(c)
-	if v.tab != shortcutsTab {
-		v.recordingShortcut = false
+func (v *preferencesView) draw() {
+	c := ui.Current()
+	applyPreferencesTheme(c)
+	ui.Watch(v.tab.Get, func(tab, _ int) {
+		if tab != shortcutsTab {
+			v.recordingShortcut.Set(false)
+		}
+	})
+	closeWindow := func() {
+		if !v.recordingShortcut.Get() && !v.confirmClear.Get() && !v.confirmWinV.Get() && !v.confirmMove.Get() && !v.busy.Get() && v.actions.close != nil {
+			v.actions.close()
+		}
 	}
-	if !v.recordingShortcut && !v.confirmClear && !v.confirmWinV && !v.confirmMove && !v.busy && (c.Shortcut(0, ui.KeyEscape) || c.Shortcut(ui.Cmd, ui.KeyW)) && v.actions.close != nil {
-		v.actions.close()
-	}
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Height(max(36, c.TitleBar().Height)).Justify(ui.Center).AlignItems(ui.Center).DragWindow().Children(func() {
-			ui.Text(c, preferenceTabs[v.tab].label).FontSize(16).Bold()
+	ui.Shortcut(0, ui.KeyEscape, closeWindow)
+	ui.Shortcut(ui.Cmd, ui.KeyW, closeWindow)
+
+	tb := c.TitleBar()
+	ui.Column().Style(s.Size(s.Fill)).Children(func() {
+		ui.Row().Style(
+			s.Height(func() float32 { return max(36, tb.Get().Height) }),
+			s.Justify(s.Center), s.Align(s.Center),
+		).DragWindow().Children(func() {
+			ui.Text(func() string { return preferenceTabs[v.tab.Get()].label }).
+				Style(s.FontSize(16), s.FontWeight(s.Bold))
 		})
-		ui.Row(c).Height(86).Justify(ui.Center).AlignItems(ui.Center).DragWindow().Children(func() {
-			tabs := ui.TabsBase(c, &v.tab, len(preferenceTabs))
-			tabs.List.Gap(4).Children(func() {
-				for i, item := range preferenceTabs {
-					tab := tabs.Tab(i).Width(84).Height(66).Radius(12).TextColor(theme.TextMuted)
-					if i == v.tab {
-						tab.Background(theme.Surface).TextColor(theme.Accent)
-					}
-					tab.Children(func() {
-						ui.Column(c).Fill().Center().Gap(5).Children(func() {
-							ui.Icon(c, item.icon).Size(23, 23)
-							ui.Text(c, item.label).FontSize(12).FontWeight(500)
+		ui.Row().Style(s.Height(86), s.Justify(s.Center), s.Align(s.Center)).DragWindow().Children(func() {
+			tabs := ui.TabsBase(v.tab)
+			tabs.List.Style(s.Gap(4)).Children(func() {
+				for _, item := range preferenceTabs {
+					tabs.Tab().Style(
+						s.Width(84), s.Height(66), s.Radius(12), s.TextColor(s.Palette.TextMuted),
+						s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Accent)),
+					).Children(func() {
+						ui.Column().Style(s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(5)).Children(func() {
+							ui.Icon(item.icon).Style(s.Size(23, 23))
+							ui.Text(item.label).Style(s.FontSize(12), s.FontWeight(500))
 						})
 					})
 				}
 			})
 		})
-		ui.Row(c).FillWidth().Height(1).Background(theme.Border)
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(22, 24).Gap(18).Children(func() {
-				switch v.tab {
-				case 0:
-					v.general(c)
-				case 1:
-					v.privacy(c)
-				case 2:
-					v.storage(c)
-				case shortcutsTab:
-					v.shortcuts(c)
-				}
-				if v.tab != shortcutsTab {
-					v.noticeText(c)
-				}
+		ui.Row().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
+		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(22, 24), s.Gap(18)).Children(func() {
+				ui.TabPanels(v.tab, v.general, v.privacy, v.storage, v.shortcuts)
+				ui.Show(func() bool { return v.tab.Get() != shortcutsTab }, v.noticeText)
 			})
 		})
 	})
-	if ui.AlertDialog(c, &v.confirmClear, "清空所有复制记录？", "此操作无法撤销。常用语和当前系统剪贴板不会被清空。", "确认清空", "取消") == 0 && v.actions.clear != nil {
-		v.actions.clear()
-	}
-	title, message, confirm := winVDialog(v.winVTarget, v.state.WinV)
-	if ui.AlertDialog(c, &v.confirmWinV, title, message, confirm, "取消") == 0 && v.actions.winV != nil {
-		v.actions.winV(v.winVTarget)
-	}
-	title, message, confirm = moveDialog(v.moveTarget)
-	if ui.AlertDialog(c, &v.confirmMove, title, message, confirm, "取消") == 0 && v.actions.moveData != nil {
-		v.actions.moveData(v.moveTarget)
-	}
+
+	ui.AlertDialog(v.confirmClear, "清空所有复制记录？", "此操作无法撤销。常用语和当前系统剪贴板不会被清空。",
+		ui.AlertButton{Label: "确认清空", Destructive: true, OnClick: func() {
+			if v.actions.clear != nil {
+				v.actions.clear()
+			}
+		}},
+		ui.AlertButton{Label: "取消"},
+	)
+	ui.Show(v.confirmWinV, func() {
+		title, message, confirm := winVDialog(v.winVTarget, v.state.Peek().WinV)
+		ui.AlertDialog(v.confirmWinV, title, message,
+			ui.AlertButton{Label: "取消"},
+			ui.AlertButton{Label: confirm, OnClick: func() {
+				if v.actions.winV != nil {
+					v.actions.winV(v.winVTarget)
+				}
+			}},
+		)
+	})
+	ui.Show(v.confirmMove, func() {
+		title, message, confirm := moveDialog(v.moveTarget)
+		ui.AlertDialog(v.confirmMove, title, message,
+			ui.AlertButton{Label: "取消"},
+			ui.AlertButton{Label: confirm, OnClick: func() {
+				if v.actions.moveData != nil {
+					v.actions.moveData(v.moveTarget)
+				}
+			}},
+		)
+	})
 }
 
 // noticeText shows what the last action reported.
-func (v *preferencesView) noticeText(c *ui.Context) {
-	if v.notice == "" {
-		return
-	}
-	color := c.Theme().TextMuted
-	if v.failed {
-		color = c.Theme().Danger
-	}
-	ui.Text(c, v.notice).FontSize(12).TextColor(color)
+func (v *preferencesView) noticeText() {
+	ui.Show(func() bool { return v.notice.Get() != "" }, func() {
+		ui.Text(v.notice).Style(s.FontSize(12), s.TextColor(func() s.Color {
+			if v.failed.Get() {
+				return s.Palette.Danger
+			}
+			return s.Palette.TextMuted
+		}))
+	})
 }
 
 const explorerRestartNote = "Clipnest 会重启资源管理器：任务栏和桌面消失几秒后恢复，打开的文件夹窗口会尽量重新打开。"
@@ -191,247 +236,309 @@ func winVDialog(on bool, state winVState) (title, message, confirm string) {
 	}
 }
 
-func (v *preferencesView) group(c *ui.Context, name string, fn func()) {
-	settingsGroup(c, name, v.busy, fn)
+func (v *preferencesView) group(name string, fn func()) {
+	settingsGroup(name, v.busy, fn)
 }
 
-func settingsGroup(c *ui.Context, name string, busy bool, fn func()) {
-	ui.Fieldset(c, name, fn).FillWidth().Margin(0).Padding(16, 18).Radius(14).Background(c.Theme().Surface).Disabled(busy)
+func settingsGroup[V ui.BoolValue](name string, disabled V, fn func()) {
+	ui.Fieldset(name, fn).Style(
+		s.Width(s.Fill), s.Margin(0), s.Padding(16, 18), s.Radius(14),
+		s.Background(s.Palette.Surface),
+	).Disabled(disabled)
 }
 
 // row lays out a setting: its name, the control at the right, and the
 // description under the name. A field's own description would sit under
 // the control, past the column of the name, so the row draws it and has
 // it describe the control.
-func (v *preferencesView) row(c *ui.Context, name, description string, control func()) {
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		var field ui.Element
-		ui.Form(c, func() {
-			field = ui.Field(c, name, func() {
-				ui.Row(c).FillWidth().Justify(ui.End).Children(control)
-			}).FillWidth()
-		}).FillWidth()
-		if description != "" {
-			field.DescribedBy(ui.Text(c, description).FontSize(c.Theme().FontSize - 1).TextColor(c.Theme().TextMuted))
+func (v *preferencesView) row(name, description string, control func()) {
+	v.rowDynamic(name, description, control)
+}
+
+func (v *preferencesView) rowDynamic(name string, description any, control func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		var field *ui.FieldElement
+		ui.Form(func() {
+			field = ui.Field(name, func() {
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(control)
+			}).Style(s.Width(s.Fill))
+		}).Style(s.Width(s.Fill))
+		switch desc := description.(type) {
+		case string:
+			if desc != "" {
+				field.DescribedBy(ui.Text(desc).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)))
+			}
+		case func() string:
+			field.DescribedBy(ui.Text(desc).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)))
 		}
 	})
 }
 
-func (v *preferencesView) general(c *ui.Context) {
-	v.group(c, "界面与操作", func() {
-		v.row(c, "外观", "", func() {
-			names := map[mygo.ThemeSource]string{mygo.ThemeSystem: "跟随系统", mygo.ThemeLight: "浅色", mygo.ThemeDark: "深色"}
-			selected := names[v.state.Appearance]
-			if ui.Select(c, &selected, []string{"跟随系统", "浅色", "深色"}).Label("外观").Width(180).Disabled(v.actions.appearance == nil).Changed() {
-				for source, name := range names {
-					if name == selected {
-						v.actions.appearance(source)
+func controlledSwitch(get func() bool, disabled func() bool, onChange func(bool)) ui.Element {
+	sig := ui.NewSignal(ui.Untrack(get))
+	ui.Watch(get, func(val, _ bool) { sig.Set(val) })
+	return ui.Switch(sig, "").Disabled(disabled).OnChange(func() {
+		next := sig.Get()
+		sig.Set(ui.Untrack(get))
+		if onChange != nil {
+			onChange(next)
+		}
+	})
+}
+
+func controlledSelect(get func() string, options []string, label string, width float32, disabled func() bool, onChange func(string)) ui.Element {
+	sig := ui.NewSignal(ui.Untrack(get))
+	ui.Watch(get, func(val, _ string) { sig.Set(val) })
+	return ui.Select(sig, options).Label(label).Style(s.Width(width)).Disabled(disabled).OnChange(func() {
+		next := sig.Get()
+		sig.Set(ui.Untrack(get))
+		if onChange != nil {
+			onChange(next)
+		}
+	})
+}
+
+func (v *preferencesView) general() {
+	v.group("界面与操作", func() {
+		names := map[mygo.ThemeSource]string{mygo.ThemeSystem: "跟随系统", mygo.ThemeLight: "浅色", mygo.ThemeDark: "深色"}
+		v.row("外观", "", func() {
+			controlledSelect(
+				func() string { return names[v.state.Get().Appearance] },
+				[]string{"跟随系统", "浅色", "深色"},
+				"外观", 180,
+				func() bool { return v.actions.appearance == nil },
+				func(selected string) {
+					for source, name := range names {
+						if name == selected {
+							v.actions.appearance(source)
+						}
 					}
-				}
-			}
+				},
+			)
 		})
-		ui.Row(c).FillWidth().Height(1).Background(c.Theme().Border)
+		ui.Row().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
 		// The field's label names the switch and toggles it when clicked.
-		v.row(c, "登录时打开 Clipnest", "在后台运行，不弹出面板，用快捷键唤起。", func() {
-			on := v.state.OpenAtLogin
-			if ui.Switch(c, &on).Disabled(v.actions.openAtLogin == nil).Changed() {
-				v.actions.openAtLogin(on)
-			}
+		v.row("登录时打开 Clipnest", "在后台运行，不弹出面板，用快捷键唤起。", func() {
+			controlledSwitch(
+				func() bool { return v.state.Get().OpenAtLogin },
+				func() bool { return v.actions.openAtLogin == nil },
+				func(on bool) { v.actions.openAtLogin(on) },
+			)
 		})
 	})
-	v.group(c, "版本与反馈", func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(16).Children(func() {
-			ui.Column(c).Grow(1).Gap(5).Children(func() {
-				ui.Text(c, "Clipnest "+v.state.Version).FontWeight(500)
-				ui.Text(c, "每 4 小时自动检查更新。").FontSize(12).TextColor(c.Theme().TextMuted)
+	v.group("版本与反馈", func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Gap(5)).Children(func() {
+				ui.Text(func() string { return "Clipnest " + v.state.Get().Version }).Style(s.FontWeight(500))
+				ui.Text("每 4 小时自动检查更新。").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			})
-			if ui.Button(c, "检查更新…").Disabled(v.actions.update == nil).Clicked() {
-				v.actions.update()
-			}
+			ui.Button("检查更新…").Disabled(v.actions.update == nil).OnClick(func() { v.actions.update() })
 		})
-		ui.Row(c).FillWidth().Height(1).Background(c.Theme().Border)
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "遇到问题，或想提出建议？").Grow(1).FontSize(12).TextColor(c.Theme().TextMuted)
-			ui.Link(c, "发送反馈…", "https://github.com/echoVic/clipnest/issues/new")
+		ui.Row().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.Text("遇到问题，或想提出建议？").Style(s.Grow(1), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Link("发送反馈…", "https://github.com/echoVic/clipnest/issues/new")
 		})
 	})
 }
 
 // The summon shortcut is the one key that works outside the panel, so it is
 // the one people can change; the panel keys below are listed for reference.
-func (v *preferencesView) shortcuts(c *ui.Context) {
-	v.group(c, "唤起", func() {
-		v.row(c, "唤起或收起面板", "点击快捷键修改。", func() {
-			ui.Column(c).AlignItems(ui.End).Gap(6).Children(func() {
-				label := v.state.Shortcut
-				if v.recordingShortcut {
-					label = "按下快捷键…"
-				}
-				button := ui.Button(c, label).Key("shortcut-recorder").Label("修改唤起快捷键").
-					Disabled(v.actions.shortcut == nil).HandleInput(v.shortcutInput)
-				if v.recordingShortcut {
-					button.Border(1, c.Theme().Accent)
-					if button.FocusLeft() {
-						v.recordingShortcut = false
+func (v *preferencesView) shortcuts() {
+	v.group("唤起", func() {
+		v.row("唤起或收起面板", "点击快捷键修改。", func() {
+			ui.Column().Style(s.Align(s.End), s.Gap(6)).Children(func() {
+				var button ui.Element
+				button = ui.Button(func() string {
+					if v.recordingShortcut.Get() {
+						return "按下快捷键…"
 					}
-				}
-				if button.Clicked() {
-					v.recordingShortcut = !v.recordingShortcut
-					v.notice, v.failed = "", false
-				}
-				if v.recordingShortcut {
-					ui.Text(c, "包含修饰键，Esc 取消").FontSize(12).TextColor(c.Theme().TextMuted)
-				} else if ui.Button(c, "恢复默认").Disabled(v.actions.shortcut == nil).Clicked() {
-					v.actions.shortcut(shortcutChoicesFor(v.state.Platform)[0].accelerator)
-				}
+					return v.state.Get().Shortcut
+				}).Key("shortcut-recorder").Label("修改唤起快捷键").
+					Disabled(v.actions.shortcut == nil).
+					Style(s.When(v.recordingShortcut, s.BorderWidth(1), s.BorderColor(s.Palette.Accent))).
+					OnFocusLeave(func() { v.recordingShortcut.Set(false) }).
+					OnKey(v.shortcutKey).
+					OnKeyUp(func(ui.KeyEvent) bool { return v.recordingShortcut.Get() && !v.busy.Get() }).
+					OnClick(func() {
+						next := !v.recordingShortcut.Get()
+						v.recordingShortcut.Set(next)
+						v.setNotice("", false)
+						if next {
+							button.Focus()
+						}
+					})
+				ui.Show(v.recordingShortcut, func() {
+					ui.Text("包含修饰键，Esc 取消").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				}, func() {
+					ui.Button("恢复默认").Disabled(v.actions.shortcut == nil).OnClick(func() {
+						v.actions.shortcut(shortcutChoicesFor(v.state.Peek().Platform)[0].accelerator)
+					})
+				})
 			})
 		})
-		if v.state.ShortcutNotice != "" {
-			ui.Text(c, v.state.ShortcutNotice).FontSize(12).TextColor(c.Theme().Danger)
-		}
-		if v.state.Platform == "windows" {
-			ui.Row(c).FillWidth().Height(1).Background(c.Theme().Border)
-			v.row(c, "用 Win+V 打开 Clipnest", "代替系统的剪贴板面板。系统面板里的表情、GIF 和剪贴板历史改用 Win+. 打开；Clipnest 未运行时，Win+V 没有反应。", func() {
-				on := v.state.WinV != winVOff
-				if ui.Switch(c, &on).Disabled(v.actions.winV == nil).Changed() {
-					v.winVTarget, v.confirmWinV = on, true
-				}
+		ui.Show(func() bool { return v.state.Get().ShortcutNotice != "" }, func() {
+			ui.Text(func() string { return v.state.Get().ShortcutNotice }).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+		})
+		ui.Show(func() bool { return v.state.Get().Platform == "windows" }, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
+			v.row("用 Win+V 打开 Clipnest", "代替系统的剪贴板面板。系统面板里的表情、GIF 和剪贴板历史改用 Win+. 打开；Clipnest 未运行时，Win+V 没有反应。", func() {
+				controlledSwitch(
+					func() bool { return v.state.Get().WinV != winVOff },
+					func() bool { return v.actions.winV == nil },
+					func(on bool) {
+						v.winVTarget = on
+						v.confirmWinV.Set(true)
+					},
+				)
 			})
-			if v.state.WinVNotice != "" {
-				ui.Text(c, v.state.WinVNotice).FontSize(12).TextColor(c.Theme().Danger)
-			}
-		}
+			ui.Show(func() bool { return v.state.Get().WinVNotice != "" }, func() {
+				ui.Text(func() string { return v.state.Get().WinVNotice }).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+			})
+		})
 		// The panel's shortcuts below run past the window.
-		v.noticeText(c)
+		v.noticeText()
 	})
 	for _, group := range panelShortcuts() {
-		v.group(c, group.Group, func() {
-			ui.Column(c).FillWidth().Gap(12).Children(func() {
+		v.group(group.Group, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 				for _, item := range group.Items {
-					v.shortcutRow(c, item)
+					v.shortcutRow(item)
 				}
 			})
 		})
 	}
 }
 
-func (v *preferencesView) shortcutRow(c *ui.Context, item shortcutItem) {
-	theme := c.Theme()
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(16).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
-			ui.Text(c, item.Label)
+func (v *preferencesView) shortcutRow(item shortcutItem) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(3)).Children(func() {
+			ui.Text(item.Label)
 			if item.Note != "" {
-				ui.Text(c, item.Note).FontSize(12).TextColor(theme.TextMuted)
+				ui.Text(item.Note).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			}
 		})
-		ui.Row(c).Gap(5).Children(func() {
-			for _, key := range item.keysFor(v.state.Platform) {
-				ui.Row(c).Padding(2, 7).MinWidth(24).Justify(ui.Center).Radius(5).Border(1, theme.Border).Background(theme.Background).Children(func() {
-					ui.Text(c, key).FontSize(12)
-				})
-			}
+		ui.Row().Style(s.Gap(5)).Children(func() {
+			ui.DynamicOn(func() string { return v.state.Get().Platform }, func(platform string) {
+				for _, key := range item.keysFor(platform) {
+					ui.Row().Style(
+						s.Padding(2, 7), s.MinWidth(24), s.Justify(s.Center),
+						s.Radius(5), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+						s.Background(s.Palette.Background),
+					).Children(func() {
+						ui.Text(key).Style(s.FontSize(12))
+					})
+				}
+			})
 		})
 	})
 }
 
-func (v *preferencesView) shortcutInput(ev ui.InputEvent) bool {
-	if !v.recordingShortcut || v.busy {
+func (v *preferencesView) shortcutKey(ev ui.KeyEvent) bool {
+	if !v.recordingShortcut.Get() || v.busy.Get() {
 		return false
 	}
-	switch ev.Kind {
-	case ui.InputKeyDown:
-		if ev.Repeat {
-			return true
-		}
-		if ev.Key == ui.KeyEscape {
-			v.recordingShortcut = false
-			v.notice, v.failed = "", false
-			return true
-		}
-		binding, ok := shortcutBindingFromEvent(v.state.Platform, ev.Mods, ev.Key, ev.PhysicalKey)
-		if !ok {
-			if ev.Key != ui.KeyUnknown || ev.PhysicalKey != ui.KeyUnknown {
-				v.notice, v.failed = "请按下修饰键加另一个键，例如 Ctrl Alt K", true
-			}
-			return true
-		}
-		if _, err := parseShortcutBinding(v.state.Platform, binding.Accelerator); err != nil {
-			v.notice, v.failed = err.Error(), true
-			return true
-		}
-		v.submitShortcut(binding.Accelerator)
-		return true
-	case ui.InputKeyUp, ui.InputText, ui.InputCompose, ui.InputCommand:
+	if ev.Repeat {
 		return true
 	}
-	return false
+	if ev.Key == ui.KeyEscape {
+		v.recordingShortcut.Set(false)
+		v.setNotice("", false)
+		return true
+	}
+	physical := any(ev.Physical)
+	if ev.Physical == ui.KeyUnknown && ev.Code != 0 {
+		physical = ev.Code
+	}
+	binding, ok := shortcutBindingFromEvent(v.state.Peek().Platform, ev.Mods, ev.Key, physical)
+	if !ok {
+		if ev.Key != ui.KeyUnknown || ev.Physical != ui.KeyUnknown || ev.Code != 0 {
+			v.setNotice("请按下修饰键加另一个键，例如 Ctrl Alt K", true)
+		}
+		return true
+	}
+	if _, err := parseShortcutBinding(v.state.Peek().Platform, binding.Accelerator); err != nil {
+		v.setNotice(err.Error(), true)
+		return true
+	}
+	v.submitShortcut(binding.Accelerator)
+	return true
 }
 
 func (v *preferencesView) submitShortcut(accelerator string) {
-	if !v.recordingShortcut || v.busy {
+	if !v.recordingShortcut.Get() || v.busy.Get() {
 		return
 	}
-	v.recordingShortcut = false
-	v.notice, v.failed = "", false
+	v.recordingShortcut.Set(false)
+	v.setNotice("", false)
 	if v.actions.shortcut != nil {
 		v.actions.shortcut(accelerator)
 	}
 }
 
-func (v *preferencesView) privacy(c *ui.Context) {
-	v.group(c, "记录权限", func() {
-		v.row(c, "暂停记录", "新的复制不保存，已有历史仍可使用。", func() {
-			paused := v.state.Paused
-			if ui.Switch(c, &paused).Label("暂停记录").Disabled(v.actions.pause == nil).Changed() {
-				v.actions.pause(paused)
-			}
+func (v *preferencesView) privacy() {
+	v.group("记录权限", func() {
+		v.row("暂停记录", "新的复制不保存，已有历史仍可使用。", func() {
+			controlledSwitch(
+				func() bool { return v.state.Get().Paused },
+				func() bool { return v.actions.pause == nil },
+				func(paused bool) { v.actions.pause(paused) },
+			)
 		})
-		ui.Row(c).FillWidth().Height(1).Background(c.Theme().Border)
-		v.row(c, "剪贴板记录", clipboardDescription(v.state.ClipboardAccess), func() {
-			ui.Column(c).Width(160).Gap(8).Children(func() {
-				access := v.state.ClipboardAccess
-				switch access {
-				case clipboardAllowed:
-					ui.Text(c, "已允许自动记录").TextColor(c.Theme().TextMuted)
-				case clipboardDenied:
-					ui.Text(c, "记录已被拒绝").TextColor(c.Theme().Danger)
-				case clipboardDefault, clipboardAsk:
-					if ui.Button(c, "开始记录").Disabled(v.state.Paused || v.actions.request == nil).Clicked() {
-						v.actions.request()
+		ui.Row().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
+		v.rowDynamic("剪贴板记录", func() string { return clipboardDescription(v.state.Get().ClipboardAccess) }, func() {
+			ui.Column().Style(s.Width(160), s.Gap(8)).Children(func() {
+				ui.DynamicOn(func() ClipboardAccess { return v.state.Get().ClipboardAccess }, func(access ClipboardAccess) {
+					switch access {
+					case clipboardAllowed:
+						ui.Text("已允许自动记录").Style(s.TextColor(s.Palette.TextMuted))
+					case clipboardDenied:
+						ui.Text("记录已被拒绝").Style(s.TextColor(s.Palette.Danger))
+					case clipboardDefault, clipboardAsk:
+						ui.Button("开始记录").
+							Disabled(func() bool { return v.state.Get().Paused || v.actions.request == nil }).
+							OnClick(func() { v.actions.request() })
+					case clipboardUnsupported:
+						ui.Text("此系统无需单独授权").Style(s.TextColor(s.Palette.TextMuted))
+					default:
+						ui.Text("无法确认记录权限").Style(s.TextColor(s.Palette.Danger))
 					}
-				case clipboardUnsupported:
-					ui.Text(c, "此系统无需单独授权").TextColor(c.Theme().TextMuted)
+					if access != clipboardUnsupported && access != clipboardDefault {
+						ui.Button("记录权限设置…").
+							Disabled(v.actions.clipboardSettings == nil).
+							OnClick(func() { v.open(v.actions.clipboardSettings) })
+					}
+				})
+			})
+		})
+	})
+	v.exclusions()
+	v.sensitive()
+	v.imageText()
+	v.group("自动粘贴", func() {
+		v.row("辅助功能", "允许后，选完即可粘贴到原应用；未授权时仍可「仅复制」。", func() {
+			ui.DynamicOn(func() [2]any {
+				st := v.state.Get()
+				return [2]any{st.Platform, st.Accessible}
+			}, func(pair [2]any) {
+				platform, accessible := pair[0].(string), pair[1].(bool)
+				switch {
+				case platform == "windows":
+					ui.Text("已启用，选完直接粘贴回原应用").Style(s.TextColor(s.Palette.TextMuted))
+				case platform != "darwin":
+					ui.Text("此系统使用「仅复制」")
+				case accessible:
+					ui.Text("已允许").Style(s.TextColor(s.Palette.TextMuted))
 				default:
-					ui.Text(c, "无法确认记录权限").TextColor(c.Theme().Danger)
-				}
-				if access != clipboardUnsupported && access != clipboardDefault {
-					if ui.Button(c, "记录权限设置…").Disabled(v.actions.clipboardSettings == nil).Clicked() {
-						v.open(v.actions.clipboardSettings)
-					}
+					ui.Button("辅助功能设置…").
+						Disabled(v.actions.accessibility == nil).
+						OnClick(func() { v.open(v.actions.accessibility) })
 				}
 			})
 		})
 	})
-	v.exclusions(c)
-	v.sensitive(c)
-	v.imageText(c)
-	v.group(c, "自动粘贴", func() {
-		v.row(c, "辅助功能", "允许后，选完即可粘贴到原应用；未授权时仍可「仅复制」。", func() {
-			switch {
-			case v.state.Platform == "windows":
-				ui.Text(c, "已启用，选完直接粘贴回原应用").TextColor(c.Theme().TextMuted)
-			case v.state.Platform != "darwin":
-				ui.Text(c, "此系统使用「仅复制」")
-			case v.state.Accessible:
-				ui.Text(c, "已允许").TextColor(c.Theme().TextMuted)
-			default:
-				if ui.Button(c, "辅助功能设置…").Disabled(v.actions.accessibility == nil).Clicked() {
-					v.open(v.actions.accessibility)
-				}
-			}
-		})
-	})
-	ui.Text(c, "文字与图片仅保存在这台电脑。标记为机密的内容不会记录，识别到的密钥会遮罩。").FontSize(12).TextColor(c.Theme().TextMuted)
+	ui.Text("文字与图片仅保存在这台电脑。标记为机密的内容不会记录，识别到的密钥会遮罩。").
+		Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 }
 
 func clipboardDescription(access ClipboardAccess) string {
@@ -451,81 +558,95 @@ func clipboardDescription(access ClipboardAccess) string {
 	}
 }
 
-func (v *preferencesView) storage(c *ui.Context) {
-	v.group(c, "本地存储", func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(16).Children(func() {
-			ui.Column(c).Grow(1).Gap(5).Children(func() {
-				ui.Text(c, v.state.Storage.Backend).FontWeight(500)
-				ui.Text(c, "历史与常用语在本机保存，重启后保留。").FontSize(12).TextColor(c.Theme().TextMuted)
+func (v *preferencesView) storage() {
+	v.group("本地存储", func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Gap(5)).Children(func() {
+				ui.Text(func() string { return v.state.Get().Storage.Backend }).Style(s.FontWeight(500))
+				ui.Text("历史与常用语在本机保存，重启后保留。").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			})
-			if v.state.Storage.MigrationAvailable || v.state.Storage.CleanupPending {
-				label := "一键迁移"
-				if v.state.Storage.CleanupPending {
-					label = "重试清理"
-				}
-				if ui.Button(c, label).Disabled(v.actions.migrate == nil).Clicked() {
-					v.actions.migrate()
-				}
-			}
+			ui.Show(func() bool {
+				st := v.state.Get().Storage
+				return st.MigrationAvailable || st.CleanupPending
+			}, func() {
+				ui.Button(func() string {
+					if v.state.Get().Storage.CleanupPending {
+						return "重试清理"
+					}
+					return "一键迁移"
+				}).Disabled(v.actions.migrate == nil).OnClick(func() { v.actions.migrate() })
+			})
 		})
-		v.dataLocation(c)
+		v.dataLocation()
 	})
-	v.group(c, "历史保留策略", func() {
-		v.row(c, "历史内容容量(MiB)", "", func() {
-			if ui.NumberInput(c.Key(retentionField{"maxMiB", v.retentionShown}), &v.maxMiB, 0, 1<<20, 1).Width(180).Justify(ui.End).Disabled(v.state.Storage.Backend != "sqlite").Changed() {
-				v.retentionDirty = true
-			}
+	v.group("历史保留策略", func() {
+		notSQLite := func() bool { return v.state.Get().Storage.Backend != "sqlite" }
+		v.row("历史内容容量(MiB)", "", func() {
+			ui.NumberInput(v.maxMiB, 0, 1<<20, 1).
+				Style(s.Width(180), s.Justify(s.End)).
+				Disabled(notSQLite).
+				OnChange(func() { v.retentionDirty = true })
 		})
-		v.row(c, "保留天数", "", func() {
-			if ui.NumberInput(c.Key(retentionField{"keepDays", v.retentionShown}), &v.keepDays, 0, 36500, 1).Width(180).Justify(ui.End).Disabled(v.state.Storage.Backend != "sqlite").Changed() {
-				v.retentionDirty = true
-			}
+		v.row("保留天数", "", func() {
+			ui.NumberInput(v.keepDays, 0, 36500, 1).
+				Style(s.Width(180), s.Justify(s.End)).
+				Disabled(notSQLite).
+				OnChange(func() { v.retentionDirty = true })
 		})
-		v.row(c, "最多保留条数", "", func() {
-			if ui.NumberInput(c.Key(retentionField{"maxEntries", v.retentionShown}), &v.maxEntries, 0, maxRetainedEntries, 1).Width(180).Justify(ui.End).Disabled(v.state.Storage.Backend != "sqlite").Changed() {
-				v.retentionDirty = true
-			}
+		v.row("最多保留条数", "", func() {
+			ui.NumberInput(v.maxEntries, 0, maxRetainedEntries, 1).
+				Style(s.Width(180), s.Justify(s.End)).
+				Disabled(notSQLite).
+				OnChange(func() { v.retentionDirty = true })
 		})
-		ui.Row(c).FillWidth().Height(1).Background(c.Theme().Border)
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(18).Children(func() {
-			note := "0 表示不限。保存后从最旧的历史开始清理，常用语始终保留。"
-			if v.state.Storage.Backend != "sqlite" {
-				note = "请先迁移到 SQLite，再设置历史保留策略。"
-			}
-			ui.Text(c, note).Grow(1).MinWidth(0).FontSize(12).TextColor(c.Theme().TextMuted)
-			if ui.Button(c, "保存并清理").Disabled(v.state.Storage.Backend != "sqlite" || v.actions.saveRetention == nil).Clicked() {
-				policy, err := v.retentionPolicy()
-				if err != nil {
-					v.notice, v.failed = err.Error(), true
-				} else {
-					v.actions.saveRetention(policy)
+		ui.Row().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(18)).Children(func() {
+			ui.Text(func() string {
+				if v.state.Get().Storage.Backend != "sqlite" {
+					return "请先迁移到 SQLite，再设置历史保留策略。"
 				}
-			}
+				return "0 表示不限。保存后从最旧的历史开始清理，常用语始终保留。"
+			}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Button("保存并清理").
+				Disabled(func() bool { return v.state.Get().Storage.Backend != "sqlite" || v.actions.saveRetention == nil }).
+				OnClick(func() {
+					policy, err := v.retentionPolicy()
+					if err != nil {
+						v.setNotice(err.Error(), true)
+					} else {
+						v.actions.saveRetention(policy)
+					}
+				})
 		})
 	})
-	v.transfer(c)
-	v.group(c, "清理历史", func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(16).Children(func() {
-			ui.Text(c, "仅清空复制历史，不删除常用语。").Grow(1).FontSize(12).TextColor(c.Theme().TextMuted)
-			if ui.Button(c, "清空…").TextColor(c.Theme().Danger).Disabled(v.actions.clear == nil).Clicked() {
-				v.confirmClear = true
-			}
+	v.transfer()
+	v.group("清理历史", func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
+			ui.Text("仅清空复制历史，不删除常用语。").Style(s.Grow(1), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Button("清空…").
+				Style(s.TextColor(s.Palette.Danger)).
+				Disabled(v.actions.clear == nil).
+				OnClick(func() { v.confirmClear.Set(true) })
 		})
 	})
 }
 
 func (v *preferencesView) retentionPolicy() (RetentionPolicy, error) {
-	for _, value := range []float64{v.maxMiB, v.keepDays, v.maxEntries} {
+	for _, value := range []float64{v.maxMiB.Peek(), v.keepDays.Peek(), v.maxEntries.Peek()} {
 		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value != math.Trunc(value) || value > 1<<20 {
 			return RetentionPolicy{}, errors.New("请输入 0 或正整数")
 		}
 	}
-	p := RetentionPolicy{MaxMiB: int(v.maxMiB), KeepDays: int(v.keepDays), MaxEntries: int(v.maxEntries)}
+	p := RetentionPolicy{
+		MaxMiB:     int(v.maxMiB.Peek()),
+		KeepDays:   int(v.keepDays.Peek()),
+		MaxEntries: int(v.maxEntries.Peek()),
+	}
 	return p, p.validate()
 }
 
 func (v *preferencesView) open(fn func() error) {
 	if err := fn(); err != nil {
-		v.notice, v.failed = err.Error(), true
+		v.setNotice(err.Error(), true)
 	}
 }

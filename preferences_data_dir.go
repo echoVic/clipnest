@@ -1,48 +1,53 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func dataLocationReason(st PreferencesState) string {
+	switch {
+	case st.DataDirFixed:
+		return "数据位置由启动参数 --data-dir 指定，不能在这里更改。"
+	case st.Storage.Backend != "sqlite":
+		return "请先迁移到 SQLite，再更改数据位置。"
+	default:
+		return ""
+	}
+}
 
 // dataLocation is the data directory's row in the storage group.
-func (v *preferencesView) dataLocation(c *ui.Context) {
-	muted := c.Theme().TextMuted
-	ui.Row(c).FillWidth().Height(1).Background(c.Theme().Border)
-	reason := ""
-	switch {
-	case v.state.DataDirFixed:
-		reason = "数据位置由启动参数 --data-dir 指定，不能在这里更改。"
-	case v.state.Storage.Backend != "sqlite":
-		reason = "请先迁移到 SQLite，再更改数据位置。"
-	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
-			ui.Text(c, "数据位置").FontWeight(500)
-			ui.Text(c, v.state.DataDir).FontSize(12).TextColor(muted)
+func (v *preferencesView) dataLocation() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
+	reason := func() string { return dataLocationReason(v.state.Get()) }
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
+			ui.Text("数据位置").Style(s.FontWeight(500))
+			ui.Text(func() string { return v.state.Get().DataDir }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		})
-		if ui.Button(c, "打开文件夹").Disabled(v.actions.openDataDir == nil).Clicked() {
-			v.open(v.actions.openDataDir)
-		}
-		if ui.Button(c, "更改…").Disabled(reason != "" || v.actions.pickDataDir == nil).Clicked() {
-			v.actions.pickDataDir()
-		}
+		ui.Button("打开文件夹").Disabled(v.actions.openDataDir == nil).OnClick(func() { v.open(v.actions.openDataDir) })
+		ui.Button("更改…").Disabled(func() bool { return reason() != "" || v.actions.pickDataDir == nil }).OnClick(func() { v.actions.pickDataDir() })
 	})
-	if reason != "" {
-		ui.Text(c, reason).FontSize(12).TextColor(muted)
-	} else if !v.state.DataDirDefault {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Text(c, "换到别的位置后，可以随时搬回默认位置。").Grow(1).MinWidth(0).FontSize(12).TextColor(muted)
-			if ui.Button(c, "恢复默认位置").Disabled(v.actions.restoreDataDir == nil).Clicked() {
-				v.actions.restoreDataDir()
-			}
+	ui.Show(func() bool { return reason() != "" }, func() {
+		ui.Text(reason).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	}, func() {
+		ui.Show(func() bool { return !v.state.Get().DataDirDefault }, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+				ui.Text("换到别的位置后，可以随时搬回默认位置。").
+					Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Button("恢复默认位置").Disabled(v.actions.restoreDataDir == nil).OnClick(func() { v.actions.restoreDataDir() })
+			})
 		})
-	}
-	if v.state.DataDirNotice != "" {
-		ui.Text(c, v.state.DataDirNotice).FontSize(12).TextColor(muted)
-	}
+	})
+	ui.Show(func() bool { return v.state.Get().DataDirNotice != "" }, func() {
+		ui.Text(func() string { return v.state.Get().DataDirNotice }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	})
 }
 
 // askMove shows the confirmation for moving to t.
 func (v *preferencesView) askMove(t moveTarget) {
-	v.moveTarget, v.confirmMove = t, true
+	v.moveTarget = t
+	v.confirmMove.Set(true)
 }
 
 // moveDialog asks before Clipnest moves its data, or switches to the data a

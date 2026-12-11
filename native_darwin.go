@@ -19,6 +19,7 @@ type nativeBridge struct {
 	msg           uintptr
 	stringPointer func(uintptr, uintptr) *byte
 	makeString    func(uintptr, uintptr, string) uintptr
+	setFloat      func(uintptr, uintptr, float64)
 	trusted       func() bool
 	createKey     func(uintptr, uint16, bool) uintptr
 	setFlags      func(uintptr, uint64)
@@ -64,6 +65,7 @@ func openNative() (*nativeBridge, error) {
 	}
 	purego.RegisterFunc(&n.stringPointer, n.msg)
 	purego.RegisterFunc(&n.makeString, n.msg)
+	purego.RegisterFunc(&n.setFloat, n.msg)
 	purego.RegisterLibFunc(&n.trusted, services, "AXIsProcessTrusted")
 	purego.RegisterLibFunc(&n.createKey, services, "CGEventCreateKeyboardEvent")
 	purego.RegisterLibFunc(&n.setFlags, services, "CGEventSetFlags")
@@ -162,6 +164,23 @@ func (n *nativeBridge) suspendAnimation(window uintptr) func() {
 	behavior := n.send(window, "animationBehavior")
 	n.send(window, "setAnimationBehavior:", 2) // NSWindowAnimationBehaviorNone
 	return func() { n.send(window, "setAnimationBehavior:", behavior) }
+}
+
+func (n *nativeBridge) setCornerRadius(window uintptr, radius float64) {
+	if window == 0 {
+		return
+	}
+	defer n.pool()()
+	view := n.send(window, "contentView")
+	if view == 0 {
+		return
+	}
+	n.send(view, "setWantsLayer:", 1)
+	layer := n.send(view, "layer")
+	if layer != 0 {
+		n.setFloat(layer, n.selector("setCornerRadius:"), radius)
+	}
+	n.send(window, "invalidateShadow")
 }
 func (n *nativeBridge) Revision() int64 {
 	defer n.pool()()

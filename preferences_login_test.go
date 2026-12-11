@@ -10,7 +10,7 @@ import (
 
 func TestPreferencesOpenAtLoginSwitchShowsSystemState(t *testing.T) {
 	v := settingsView()
-	v.state.OpenAtLogin = true
+	v.updateState(func(s *PreferencesState) { s.OpenAtLogin = true })
 	changes := []bool{}
 	v.actions.openAtLogin = func(on bool) { changes = append(changes, on) }
 	tt := ui.NewTester(v.draw, 620, 580)
@@ -27,13 +27,13 @@ func TestPreferencesOpenAtLoginSwitchShowsSystemState(t *testing.T) {
 	if !reflect.DeepEqual(changes, []bool{false, false}) {
 		t.Fatal("switch did not follow the system state", changes)
 	}
-	v.state.OpenAtLogin = false
+	v.updateState(func(s *PreferencesState) { s.OpenAtLogin = false })
 	tt.Frame()
 	tt.Click("登录时打开 Clipnest")
 	if !reflect.DeepEqual(changes, []bool{false, false, true}) {
 		t.Fatal("switch did not turn opening at login on", changes)
 	}
-	v.busy = true
+	v.busy.Set(true)
 	tt.Frame()
 	tt.Click("登录时打开 Clipnest")
 	if len(changes) != 3 {

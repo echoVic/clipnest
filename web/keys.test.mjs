@@ -117,3 +117,15 @@ test('command P pins the panel from either page', () => {
   assert.equal(type('p', {}, { view }), null);
  }
 });
+test('command shift F toggles fullscreen from either page', () => {
+ for (const view of ['history', 'phrases']) {
+  assert.equal(type('f', { metaKey: true, shiftKey: true }, { view }), 'fullscreen');
+  assert.equal(type('F', { ctrlKey: true, shiftKey: true }, { view, typing: true }), 'fullscreen');
+  assert.equal(type('f', { metaKey: true, shiftKey: true }, { view, hasSelection: false }), 'fullscreen');
+  assert.equal(type('f', { metaKey: true }, { view }), null);
+  assert.equal(type('f', { metaKey: true, shiftKey: true, altKey: true }, { view }), null);
+  assert.equal(type('f', { metaKey: true, shiftKey: true }, { view, dialogOpen: true }), null);
+  assert.equal(type('f', { metaKey: true, shiftKey: true }, { view, menuOpen: true }), null);
+  assert.equal(type('f', { metaKey: true, shiftKey: true }, { view, busy: true }), null);
+ }
+});

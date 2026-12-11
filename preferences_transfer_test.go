@@ -12,7 +12,7 @@ import (
 
 func transferView() *preferencesView {
 	v := settingsView()
-	v.tab = 2
+	v.tab.Set(2)
 	return v
 }
 
@@ -38,7 +38,9 @@ func TestPreferencesOfferImportAndExport(t *testing.T) {
 
 func TestPreferencesImportAndExportNeedSQLite(t *testing.T) {
 	v := transferView()
-	v.state.Storage.Backend, v.state.Storage.MigrationAvailable = "json", true
+	v.updateState(func(s *PreferencesState) {
+		s.Storage.Backend, s.Storage.MigrationAvailable = "json", true
+	})
 	v.actions.exportData = func() { t.Fatal("exported") }
 	v.actions.importData = func() { t.Fatal("imported") }
 	tt := ui.NewTester(v.draw, 620, 900)

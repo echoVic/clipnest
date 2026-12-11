@@ -97,8 +97,14 @@ func main() {
 	h := store.History
 	shortcutPath := filepath.Join(dir, "shortcut.json")
 	shortcutAccelerator, shortcutErr := loadShortcutConfig(shortcutPath)
+	panelLayoutPath := filepath.Join(dir, panelLayoutFile)
+	panelSize, panelLayoutErr := loadPanelSize(panelLayoutPath)
+	if panelLayoutErr != nil {
+		log.Print("窗口尺寸配置读取失败：", panelLayoutErr)
+	}
 	d := &Desktop{h: h, p: store.Phrases, storage: store, lastRevision: -2, stop: make(chan struct{}),
 		shortcutPath: shortcutPath, shortcutAccelerator: shortcutAccelerator,
+		panelLayoutPath: panelLayoutPath, panelSize: panelSize,
 		data: dataDirInfo{dir: dir, defaultDir: defaultDir, fixed: choice.fixed, notice: data.notice}}
 	if phraseAccelerator(runtime.GOOS, 1) != "" {
 		d.deleteBoundPhrase = d.deletePhraseAndShortcut
@@ -132,6 +138,7 @@ func main() {
 		close(d.stop)
 	})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		d.flushPanelSize()
 		if err := h.Save(); err != nil {
 			log.Printf("saving history on quit: %v", err)
 		}

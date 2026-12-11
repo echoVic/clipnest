@@ -9,7 +9,7 @@ import (
 )
 
 func settingsView() *preferencesView {
-	v := &preferencesView{}
+	v := newPreferencesView()
 	v.setState(PreferencesState{
 		Appearance: mygo.ThemeSystem, Platform: "darwin", ClipboardAccess: clipboardAsk,
 		Shortcut: "⌘ ⇧ V", Version: "0.1.5",
@@ -46,21 +46,21 @@ func TestPreferencesPagesSeparateRelatedSettings(t *testing.T) {
 
 func TestPreferencesSwitchingTabsRetainsUnsavedRetention(t *testing.T) {
 	v := settingsView()
-	v.tab = 2
+	v.tab.Set(2)
 	tt := ui.NewTester(v.draw, 620, 580)
 	if err := tt.Click("历史内容容量(MiB)"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("128")
-	if v.maxMiB != 128 || !v.retentionDirty {
-		t.Fatal("retention edit lost", v.maxMiB)
+	if v.maxMiB.Peek() != 128 || !v.retentionDirty {
+		t.Fatal("retention edit lost", v.maxMiB.Peek())
 	}
 	tt.Click("通用")
 	v.setState(PreferencesState{Appearance: mygo.ThemeDark, Storage: StorageStatus{Backend: "sqlite", Retention: RetentionPolicy{MaxMiB: 512}}})
 	tt.Frame()
 	tt.Click("存储")
-	if v.maxMiB != 128 || !v.retentionDirty {
+	if v.maxMiB.Peek() != 128 || !v.retentionDirty {
 		t.Fatal("refresh or tab change overwrote the draft")
 	}
 }
@@ -69,7 +69,7 @@ func TestPreferencesSwitchingTabsRetainsUnsavedRetention(t *testing.T) {
 // the fields show the new policy in the next frame, not after a tab switch.
 func TestPreferencesRetentionShowsAReplacedPolicyAtOnce(t *testing.T) {
 	v := settingsView()
-	v.tab = 2
+	v.tab.Set(2)
 	tt := ui.NewTester(v.draw, 620, 580)
 	shown := func(label string) string {
 		a, ok := tt.AccessByRole(ui.RoleTextField, label)
@@ -81,9 +81,9 @@ func TestPreferencesRetentionShowsAReplacedPolicyAtOnce(t *testing.T) {
 	if got := shown("历史内容容量(MiB)"); got != "512" {
 		t.Fatal("stored size not shown", got)
 	}
-	s := v.state
-	s.Storage.Retention = RetentionPolicy{MaxMiB: 256, KeepDays: 90, MaxEntries: 1000}
-	v.setState(s)
+	v.updateState(func(s *PreferencesState) {
+		s.Storage.Retention = RetentionPolicy{MaxMiB: 256, KeepDays: 90, MaxEntries: 1000}
+	})
 	tt.Frame()
 	for label, want := range map[string]string{"历史内容容量(MiB)": "256", "保留天数": "90", "最多保留条数": "1000"} {
 		if got := shown(label); got != want {
@@ -95,30 +95,30 @@ func TestPreferencesRetentionShowsAReplacedPolicyAtOnce(t *testing.T) {
 // A refresh that leaves the policy alone keeps the field the user is in.
 func TestPreferencesRetentionKeepsFocusThroughARefresh(t *testing.T) {
 	v := settingsView()
-	v.tab = 2
+	v.tab.Set(2)
 	tt := ui.NewTester(v.draw, 620, 580)
 	if err := tt.Click("历史内容容量(MiB)"); err != nil {
 		t.Fatal(err)
 	}
-	s := v.state
-	s.Appearance = mygo.ThemeDark
-	v.setState(s)
+	v.updateState(func(s *PreferencesState) {
+		s.Appearance = mygo.ThemeDark
+	})
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("128")
-	if v.maxMiB != 128 {
-		t.Fatal("the refresh took the focus from the field", v.maxMiB)
+	if v.maxMiB.Peek() != 128 {
+		t.Fatal("the refresh took the focus from the field", v.maxMiB.Peek())
 	}
 }
 
 func TestPreferencesClearRequiresConfirmationAndEnterCancels(t *testing.T) {
 	v := settingsView()
-	v.tab = 2
+	v.tab.Set(2)
 	cleared := 0
 	v.actions.clear = func() { cleared++ }
 	tt := ui.NewTester(v.draw, 620, 580)
 	// The storage page is taller than the window.
-	tt.Scroll(310, 400, 0, 400)
+	tt.Scroll(ui.Point{X: 310, Y: 400}, 0, 400)
 	if err := tt.Click("清空…"); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestPreferencesClearRequiresConfirmationAndEnterCancels(t *testing.T) {
 		t.Fatal("clear did not ask for confirmation")
 	}
 	tt.Key(0, ui.KeyEnter)
-	if cleared != 0 || v.confirmClear {
+	if cleared != 0 || v.confirmClear.Peek() {
 		t.Fatal("Enter performed a destructive action")
 	}
 	tt.Click("清空…")
@@ -138,8 +138,8 @@ func TestPreferencesClearRequiresConfirmationAndEnterCancels(t *testing.T) {
 
 func TestPreferencesDeniedPermissionHasNoReadAction(t *testing.T) {
 	v := settingsView()
-	v.tab = 1
-	v.state.ClipboardAccess = clipboardDenied
+	v.tab.Set(1)
+	v.updateState(func(s *PreferencesState) { s.ClipboardAccess = clipboardDenied })
 	tt := ui.NewTester(v.draw, 620, 580)
 	if tt.HasText("开始记录") || !tt.HasText("记录已被拒绝") {
 		t.Fatal("denied permission exposed a read action", tt.Texts())
@@ -155,15 +155,15 @@ func TestPreferencesKeyboardTabsAndClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyRight)
-	if v.tab != 2 || !tt.HasText("历史保留策略") {
+	if v.tab.Peek() != 2 || !tt.HasText("历史保留策略") {
 		t.Fatal("arrow key did not open storage")
 	}
 	tt.Key(0, ui.KeyEnd)
-	if v.tab != shortcutsTab || !tt.HasText("唤起或收起面板") {
+	if v.tab.Peek() != shortcutsTab || !tt.HasText("唤起或收起面板") {
 		t.Fatal("End did not open shortcuts")
 	}
 	tt.Key(0, ui.KeyHome)
-	if v.tab != 0 {
+	if v.tab.Peek() != 0 {
 		t.Fatal("Home did not open general")
 	}
 	tt.Key(ui.Cmd, ui.KeyW)
@@ -190,7 +190,7 @@ func TestPreferencesRetainsVersionAndUpdateAction(t *testing.T) {
 
 func TestPreferencesShortcutRecordingAndCancel(t *testing.T) {
 	v := settingsView()
-	v.tab = shortcutsTab
+	v.tab.Set(shortcutsTab)
 	var saved string
 	closed := 0
 	v.actions.shortcut = func(acc string) { saved = acc }
@@ -203,22 +203,22 @@ func TestPreferencesShortcutRecordingAndCancel(t *testing.T) {
 		t.Fatal("recording prompt missing", tt.Texts())
 	}
 	tt.Key(0, ui.KeyK)
-	if saved != "" || !v.recordingShortcut {
+	if saved != "" || !v.recordingShortcut.Peek() {
 		t.Fatal("bare key was saved")
 	}
 	// This view fixture models macOS even when the test runs on Windows.
 	tt.Key(ui.Super|ui.Shift, ui.KeyK)
-	if saved != "Command+Shift+K" || v.recordingShortcut {
+	if saved != "Command+Shift+K" || v.recordingShortcut.Peek() {
 		t.Fatal("shortcut not submitted", saved)
 	}
-	v.state.Shortcut = "⌘ ⇧ K"
+	v.updateState(func(s *PreferencesState) { s.Shortcut = "⌘ ⇧ K" })
 	tt.Frame()
 	if !tt.HasText("⌘ ⇧ K") {
 		t.Fatal("updated shortcut missing")
 	}
 	tt.Click("修改唤起快捷键")
 	tt.Key(0, ui.KeyEscape)
-	if v.recordingShortcut || closed != 0 {
+	if v.recordingShortcut.Peek() || closed != 0 {
 		t.Fatal("Escape closed settings instead of canceling")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -231,7 +231,7 @@ func TestPreferencesShortcutRecordingAndCancel(t *testing.T) {
 // and waits for another chord, without closing settings.
 func TestPreferencesShortcutRefusesACommonChordAndResets(t *testing.T) {
 	v := settingsView()
-	v.tab = shortcutsTab
+	v.tab.Set(shortcutsTab)
 	var saved string
 	closed := 0
 	v.actions.shortcut = func(acc string) { saved = acc }
@@ -239,14 +239,14 @@ func TestPreferencesShortcutRefusesACommonChordAndResets(t *testing.T) {
 	tt := ui.NewTester(v.draw, 620, 580)
 	tt.Click("修改唤起快捷键")
 	tt.Key(ui.Super, ui.KeyW)
-	if saved != "" || closed != 0 || !v.recordingShortcut {
-		t.Fatalf("saved=%q closed=%d recording=%v", saved, closed, v.recordingShortcut)
+	if saved != "" || closed != 0 || !v.recordingShortcut.Peek() {
+		t.Fatalf("saved=%q closed=%d recording=%v", saved, closed, v.recordingShortcut.Peek())
 	}
 	if !tt.HasText("⌘ W 是常用快捷键，设成唤起快捷键后它在所有应用里都会失效，请再加一个修饰键") {
 		t.Fatal("no reason given", tt.Texts())
 	}
 	tt.Key(ui.Super|ui.Shift, ui.KeyW)
-	if saved != "Command+Shift+W" || v.recordingShortcut {
+	if saved != "Command+Shift+W" || v.recordingShortcut.Peek() {
 		t.Fatalf("saved=%q", saved)
 	}
 	tt.Click("恢复默认")
@@ -257,28 +257,28 @@ func TestPreferencesShortcutRefusesACommonChordAndResets(t *testing.T) {
 
 func TestPreferencesShortcutRecordingEndsWhenFocusLeaves(t *testing.T) {
 	v := settingsView()
-	v.tab = shortcutsTab
+	v.tab.Set(shortcutsTab)
 	v.actions.shortcut = func(string) { t.Fatal("saved after recording lost focus") }
 	tt := ui.NewTester(v.draw, 620, 580)
 	tt.Click("修改唤起快捷键")
 	tt.Click("隐私")
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyK)
 	tt.Click("快捷键")
-	if v.recordingShortcut || tt.HasText("按下快捷键…") {
+	if v.recordingShortcut.Peek() || tt.HasText("按下快捷键…") {
 		t.Fatal("recording survived tab change")
 	}
 }
 
 func TestPreferencesShortcutRecordingExistingHotkey(t *testing.T) {
 	v := settingsView()
-	v.tab = shortcutsTab
+	v.tab.Set(shortcutsTab)
 	var saved string
 	v.actions.shortcut = func(acc string) { saved = acc }
 	tt := ui.NewTester(v.draw, 620, 580)
 	tt.Click("修改唤起快捷键")
 	v.submitShortcut("Command+Shift+V")
 	tt.Frame()
-	if saved != "Command+Shift+V" || v.recordingShortcut {
+	if saved != "Command+Shift+V" || v.recordingShortcut.Peek() {
 		t.Fatal("existing global shortcut did not finish recording", saved)
 	}
 }
@@ -290,7 +290,8 @@ func TestPreferencesShortcutsPageListsEveryPanelKey(t *testing.T) {
 	}
 	for _, platform := range []string{"darwin", "windows", "linux"} {
 		v := settingsView()
-		v.state.Platform, v.tab = platform, shortcutsTab
+		v.updateState(func(s *PreferencesState) { s.Platform = platform })
+		v.tab.Set(shortcutsTab)
 		tt := ui.NewTester(v.draw, 620, 580)
 		for _, group := range groups {
 			if _, ok := tt.Find(group.Group); !ok {
@@ -315,7 +316,7 @@ func TestPreferencesShortcutsPageListsEveryPanelKey(t *testing.T) {
 
 func TestPreferencesShortcutsFollowThePlatform(t *testing.T) {
 	v := settingsView()
-	v.tab = shortcutsTab
+	v.tab.Set(shortcutsTab)
 	tt := ui.NewTester(v.draw, 620, 580)
 	for _, key := range []string{"⌘ ⇧ V", "⌘ S", "⌥ ↑", "⌘ ⌫", "1–9"} {
 		if _, ok := tt.Find(key); !ok {
@@ -325,7 +326,9 @@ func TestPreferencesShortcutsFollowThePlatform(t *testing.T) {
 	if _, ok := tt.Find("Delete"); ok {
 		t.Fatal("macOS lists Delete, which is ⌘⌫ on Mac keyboards")
 	}
-	v.state.Platform, v.state.Shortcut = "windows", "Ctrl Alt V"
+	v.updateState(func(s *PreferencesState) {
+		s.Platform, s.Shortcut = "windows", "Ctrl Alt V"
+	})
 	tt.Frame()
 	for _, key := range []string{"Ctrl Alt V", "Ctrl S", "Alt ↑", "Ctrl ↩", "Delete"} {
 		if _, ok := tt.Find(key); !ok {
@@ -341,22 +344,23 @@ func TestPreferencesShortcutsFollowThePlatform(t *testing.T) {
 
 func TestPreferencesRetentionSavesTheEntryCount(t *testing.T) {
 	v := settingsView()
-	v.tab = 2
-	v.state.Storage.Retention = RetentionPolicy{MaxMiB: 512, MaxEntries: 1000}
-	v.setState(v.state)
+	v.tab.Set(2)
+	v.updateState(func(s *PreferencesState) {
+		s.Storage.Retention = RetentionPolicy{MaxMiB: 512, MaxEntries: 1000}
+	})
 	saved := []RetentionPolicy{}
 	v.actions.saveRetention = func(p RetentionPolicy) { saved = append(saved, p) }
 	tt := ui.NewTester(v.draw, 620, 900)
-	if v.maxEntries != 1000 {
-		t.Fatal("stored count not shown", v.maxEntries)
+	if v.maxEntries.Peek() != 1000 {
+		t.Fatal("stored count not shown", v.maxEntries.Peek())
 	}
 	if err := tt.Click("最多保留条数"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("200")
-	if v.maxEntries != 200 || !v.retentionDirty {
-		t.Fatal("count edit lost", v.maxEntries)
+	if v.maxEntries.Peek() != 200 || !v.retentionDirty {
+		t.Fatal("count edit lost", v.maxEntries.Peek())
 	}
 	if err := tt.Click("保存并清理"); err != nil {
 		t.Fatal(err)
@@ -379,7 +383,7 @@ func TestPreferencesDescriptionsSitUnderTheirNames(t *testing.T) {
 		{shortcutsTab, "唤起或收起面板", "点击快捷键修改。", "button"},
 	} {
 		v := settingsView()
-		v.tab = c.tab
+		v.tab.Set(c.tab)
 		v.actions.openAtLogin = func(bool) {}
 		v.actions.pause = func(bool) {}
 		v.actions.shortcut = func(string) {}
@@ -401,5 +405,21 @@ func TestPreferencesDescriptionsSitUnderTheirNames(t *testing.T) {
 		if !ok || !strings.Contains(control.Description, c.description) {
 			t.Errorf("%s: control %+v", c.name, control)
 		}
+	}
+}
+
+func TestPreferencesReactiveCleanliness(t *testing.T) {
+	v := settingsView()
+	tt := ui.NewTester(v.draw, 620, 580)
+	for _, tab := range []string{"通用", "隐私", "存储", "快捷键"} {
+		if err := tt.Click(tab); err != nil {
+			t.Fatalf("click %s: %v", tab, err)
+		}
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
 	}
 }

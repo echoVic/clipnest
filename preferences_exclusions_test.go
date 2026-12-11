@@ -8,8 +8,12 @@ import (
 
 func TestPreferencesExclusionsManageAppsAndPreserveDraft(t *testing.T) {
 	v := settingsView()
-	v.tab, v.maxMiB, v.retentionDirty = 1, 128, true
-	v.state.ExcludedApps = []ExcludedApp{{"com.private", "Private App"}}
+	v.tab.Set(1)
+	v.maxMiB.Set(128)
+	v.retentionDirty = true
+	v.updateState(func(s *PreferencesState) {
+		s.ExcludedApps = []ExcludedApp{{"com.private", "Private App"}}
+	})
 	added, removed := 0, ""
 	v.actions.addExcludedApp = func() { added++ }
 	v.actions.removeExcludedApp = func(id string) { removed = id }
@@ -23,11 +27,11 @@ func TestPreferencesExclusionsManageAppsAndPreserveDraft(t *testing.T) {
 	if err := tt.Click("移除 Private App"); err != nil || removed != "com.private" {
 		t.Fatal("remove action lost app identity", err)
 	}
-	v.setState(v.state)
-	if !v.retentionDirty || v.maxMiB != 128 {
+	v.setState(v.state.Peek())
+	if !v.retentionDirty || v.maxMiB.Peek() != 128 {
 		t.Fatal("exclusion refresh lost retention draft")
 	}
-	v.busy = true
+	v.busy.Set(true)
 	tt.Frame()
 	tt.Click("添加应用…")
 	tt.Click("移除 Private App")
@@ -38,7 +42,8 @@ func TestPreferencesExclusionsManageAppsAndPreserveDraft(t *testing.T) {
 
 func TestPreferencesExclusionsUnavailableOnOtherPlatforms(t *testing.T) {
 	v := settingsView()
-	v.tab, v.state.Platform = 1, "linux"
+	v.tab.Set(1)
+	v.updateState(func(s *PreferencesState) { s.Platform = "linux" })
 	tt := ui.NewTester(v.draw, 520, 1200)
 	if !tt.HasText("排除应用") || tt.HasText("添加应用…") {
 		t.Fatal("unsupported system exposes application picker", tt.Texts())

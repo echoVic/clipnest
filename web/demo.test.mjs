@@ -342,6 +342,15 @@ test('the demo pins the panel until it is dismissed', async () => {
  await call('Dismiss');
  assert.equal((await call('State')).pinned, false);
 });
+test('the demo toggles fullscreen until it is dismissed', async () => {
+ const { call } = createDemo();
+ const opened = await call('State');
+ assert.equal(opened.fullscreen, false);
+ assert.equal((await call('SetFullscreen', opened.session, true)).fullscreen, true);
+ await assert.rejects(call('SetFullscreen', opened.session + 1, false), /会话已过期/);
+ await call('Dismiss');
+ assert.equal((await call('State')).fullscreen, false);
+});
 test('the demo reloads the history and finds the selected entry', async () => {
  const { call } = createDemo();
  const opened = await call('State');

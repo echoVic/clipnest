@@ -47,7 +47,7 @@ func (d *Desktop) unregisterWinVHotkey() {
 // winVPressed toggles the panel. While a summon shortcut is being recorded,
 // Win+V is not offered as one: it already opens the panel.
 func (d *Desktop) winVPressed() {
-	if d.preferences != nil && d.preferences.view.recordingShortcut && d.preferences.win.IsVisible() {
+	if d.preferences != nil && d.preferences.view.recordingShortcut.Get() && d.preferences.win.IsVisible() {
 		return
 	}
 	d.show()

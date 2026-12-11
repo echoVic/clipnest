@@ -10,8 +10,10 @@ import (
 
 func dataDirView() *preferencesView {
 	v := settingsView()
-	v.tab = 2
-	v.state.DataDir, v.state.DataDirDefault = "/Users/me/Library/Application Support/Clipnest", true
+	v.tab.Set(2)
+	v.updateState(func(s *PreferencesState) {
+		s.DataDir, s.DataDirDefault = "/Users/me/Library/Application Support/Clipnest", true
+	})
 	return v
 }
 
@@ -22,7 +24,7 @@ func TestPreferencesShowTheDataLocation(t *testing.T) {
 	v.actions.pickDataDir = func() { picked++ }
 	v.actions.restoreDataDir = func() { t.Fatal("restored the default") }
 	tt := ui.NewTester(v.draw, 620, 580)
-	if !tt.HasText("数据位置") || !tt.HasText(v.state.DataDir) {
+	if !tt.HasText("数据位置") || !tt.HasText(v.state.Peek().DataDir) {
 		t.Fatal("location missing", tt.Texts())
 	}
 	if tt.HasText("恢复默认位置") {
@@ -41,7 +43,9 @@ func TestPreferencesShowTheDataLocation(t *testing.T) {
 
 func TestPreferencesOfferTheDefaultLocationElsewhere(t *testing.T) {
 	v := dataDirView()
-	v.state.DataDir, v.state.DataDirDefault = "/Volumes/Data/Clipnest", false
+	v.updateState(func(s *PreferencesState) {
+		s.DataDir, s.DataDirDefault = "/Volumes/Data/Clipnest", false
+	})
 	restored := 0
 	v.actions.restoreDataDir = func() { restored++ }
 	tt := ui.NewTester(v.draw, 620, 580)
@@ -60,7 +64,7 @@ func TestPreferencesDataLocationCantChange(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			v := dataDirView()
-			change(&v.state)
+			v.updateState(change)
 			v.actions.pickDataDir = func() { t.Fatal("picked") }
 			v.actions.restoreDataDir = func() { t.Fatal("restored") }
 			tt := ui.NewTester(v.draw, 620, 580)
@@ -90,7 +94,7 @@ func TestPreferencesAskBeforeMovingTheData(t *testing.T) {
 		t.Fatal("no confirmation", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
-	if len(moved) != 0 || closed != 0 || v.confirmMove {
+	if len(moved) != 0 || closed != 0 || v.confirmMove.Peek() {
 		t.Fatal("Escape did not cancel", moved, closed)
 	}
 	v.askMove(target)
@@ -105,8 +109,8 @@ func TestPreferencesAskBeforeMovingTheData(t *testing.T) {
 
 func TestPreferencesShowWhatBecameOfAMove(t *testing.T) {
 	v := dataDirView()
-	v.state.DataDirNotice = "数据已移到「/Volumes/Data/Clipnest」"
-	if tt := ui.NewTester(v.draw, 620, 580); !tt.HasText(v.state.DataDirNotice) {
+	v.updateState(func(s *PreferencesState) { s.DataDirNotice = "数据已移到「/Volumes/Data/Clipnest」" })
+	if tt := ui.NewTester(v.draw, 620, 580); !tt.HasText(v.state.Peek().DataDirNotice) {
 		t.Fatal(tt.Texts())
 	}
 }

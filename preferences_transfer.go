@@ -9,27 +9,25 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 var zipFilters = []mygo.FileFilter{{Name: "ZIP", Extensions: []string{"zip"}}}
 
 // transfer is the storage tab's import and export group.
-func (v *preferencesView) transfer(c *ui.Context) {
-	v.group(c, "导入与导出", func() {
-		sqlite := v.state.Storage.Backend == "sqlite"
-		note := "把历史、常用语和设置导出成一个文件，或从文件导入并合并。"
-		if !sqlite {
-			note = "请先迁移到 SQLite，再导入或导出。"
-		}
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Text(c, note).Grow(1).MinWidth(0).FontSize(12).TextColor(c.Theme().TextMuted)
-			if ui.Button(c, "导出…").Disabled(!sqlite || v.actions.exportData == nil).Clicked() {
-				v.actions.exportData()
-			}
-			if ui.Button(c, "导入…").Disabled(!sqlite || v.actions.importData == nil).Clicked() {
-				v.actions.importData()
-			}
+func (v *preferencesView) transfer() {
+	v.group("导入与导出", func() {
+		sqlite := func() bool { return v.state.Get().Storage.Backend == "sqlite" }
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+			ui.Text(func() string {
+				if !sqlite() {
+					return "请先迁移到 SQLite，再导入或导出。"
+				}
+				return "把历史、常用语和设置导出成一个文件，或从文件导入并合并。"
+			}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Button("导出…").Disabled(func() bool { return !sqlite() || v.actions.exportData == nil }).OnClick(func() { v.actions.exportData() })
+			ui.Button("导入…").Disabled(func() bool { return !sqlite() || v.actions.importData == nil }).OnClick(func() { v.actions.importData() })
 		})
 	})
 }
@@ -152,7 +150,7 @@ func (p *preferencesWindow) exportData() {
 		if err != nil || path == "" {
 			return "", err
 		}
-		p.win.Update(func() { p.view.notice = "正在导出…" })
+		p.win.Update(func() { p.view.notice.Set("正在导出…") })
 		written, err := p.desktop.exportData(path, secrets)
 		if err != nil {
 			return "", fmt.Errorf("导出失败：%w", err)
@@ -169,7 +167,7 @@ func (p *preferencesWindow) importData() {
 		if err != nil || len(paths) == 0 {
 			return "", err
 		}
-		p.win.Update(func() { p.view.notice = "正在检查导入文件…" })
+		p.win.Update(func() { p.view.notice.Set("正在检查导入文件…") })
 		plan, err := p.desktop.storage.PlanImport(paths[0])
 		if err != nil {
 			return "", err
@@ -180,7 +178,7 @@ func (p *preferencesWindow) importData() {
 		if err != nil || plan.nothingNew() || answer.Button != 0 {
 			return "", err
 		}
-		p.win.Update(func() { p.view.notice = "正在导入…" })
+		p.win.Update(func() { p.view.notice.Set("正在导入…") })
 		result, err := p.desktop.importData(paths[0], answer.CheckboxChecked && plan.Settings != nil)
 		if err != nil {
 			return "", err

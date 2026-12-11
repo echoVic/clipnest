@@ -82,9 +82,9 @@ export function createDemo({ version = '开发版', accessible = true, legacySto
   const summary = e => ({ ...titled(e), text: undefined, image: undefined, masked: undefined });
   let privacy = checkPrivacy({ secrets: 'mask', clearSync: true, ignore: [] });
   const status = () => ({ ...storage, retention: { ...storage.retention } });
-  let sequence = 0, pinned = false;
+  let sequence = 0, pinned = false, fullscreen = false;
   const phraseSlots = ['', '', ''];
-  const state = () => ({ session, loading, total: entries.length, entries: loading ? [] : matching('', 'all').slice(0, 50).map(summary), paused, clipboardAccess, accessible, version, target: '备忘录', platform: 'demo', notice: '', shortcut: '⌘ ⇧ V', storage: status(), sequence, pinned });
+  const state = () => ({ session, loading, total: entries.length, entries: loading ? [] : matching('', 'all').slice(0, 50).map(summary), paused, clipboardAccess, accessible, version, target: '备忘录', platform: 'demo', notice: '', shortcut: '⌘ ⇧ V', storage: status(), sequence, pinned, fullscreen });
   const emit = () => { for (const fn of listeners) fn(state()); };
   const fresh = (publishLoading = false) => {
     session++; revision = 0; loading = true; clearTimeout(readyTimer);
@@ -213,7 +213,7 @@ export function createDemo({ version = '开发版', accessible = true, legacySto
         if (clipboardAccess === 'denied') throw Error('系统已拒绝读取');
         if (clipboardAccess === 'default') clipboardAccess = 'ask';
         return state();
-      case 'Dismiss': pinned = false; return null;
+      case 'Dismiss': pinned = false; fullscreen = false; return null;
       // Like the desktop, a reload swaps the snapshot at once and says where
       // the selected entry went; a stale session changes nothing.
       case 'Reload': {
@@ -223,6 +223,7 @@ export function createDemo({ version = '开发版', accessible = true, legacySto
         return { state: state(), index: entryID ? matching(q, kind).findIndex(e => e.id === entryID) : -1 };
       }
       case 'SetPinned': checkSession(args[0]); pinned = !!args[1]; return state();
+      case 'SetFullscreen': checkSession(args[0]); fullscreen = !!args[1]; return state();
       case 'SetEntryPinned': {
         const [current, q, kind, id, entryPinned] = args;
         checkSession(current);
