@@ -423,3 +423,44 @@ func TestPreferencesReactiveCleanliness(t *testing.T) {
 		t.Fatalf("static effects: %v", se)
 	}
 }
+
+func TestPreferencesQuitButtonAndShortcut(t *testing.T) {
+	v := settingsView()
+	quits := 0
+	v.actions.quit = func() { quits++ }
+	v.actions.shortcut = func(string) {}
+	tt := ui.NewTester(v.draw, 620, 580)
+	if err := tt.Click("退出 Clipnest"); err != nil {
+		t.Fatal(err)
+	}
+	if quits != 1 {
+		t.Fatalf("clicking 退出 Clipnest yielded quits=%d, want 1", quits)
+	}
+	tt.Key(ui.Cmd, ui.KeyQ)
+	if quits != 2 {
+		t.Fatalf("Cmd+Q yielded quits=%d, want 2", quits)
+	}
+
+	v.busy.Set(true)
+	tt.Frame()
+	_ = tt.Click("退出 Clipnest")
+	tt.Key(ui.Cmd, ui.KeyQ)
+	if quits != 2 {
+		t.Fatalf("busy preferences still invoked quit: quits=%d", quits)
+	}
+	v.busy.Set(false)
+	v.confirmClear.Set(true)
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyQ)
+	if quits != 2 {
+		t.Fatalf("confirm dialog did not block Cmd+Q: quits=%d", quits)
+	}
+	v.confirmClear.Set(false)
+
+	tt.Click("快捷键")
+	tt.Click("修改唤起快捷键")
+	tt.Key(ui.Super, ui.KeyQ)
+	if quits != 2 || !v.recordingShortcut.Peek() {
+		t.Fatalf("recording accepted or quit on Super+Q: quits=%d recording=%v", quits, v.recordingShortcut.Peek())
+	}
+}

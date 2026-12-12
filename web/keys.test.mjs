@@ -129,3 +129,18 @@ test('command shift F toggles fullscreen from either page', () => {
   assert.equal(type('f', { metaKey: true, shiftKey: true }, { view, busy: true }), null);
  }
 });
+test('command Q quits from either page and ignores repeat or extra modifiers', () => {
+ for (const view of ['history', 'phrases']) {
+  assert.equal(type('q', { metaKey: true }, { view }), 'quit');
+  assert.equal(type('Q', { ctrlKey: true }, { view, typing: true }), 'quit');
+  assert.equal(type('q', { metaKey: true }, { view, hasSelection: false }), 'quit');
+  assert.equal(type('q', {}, { view }), null);
+  assert.equal(type('q', { metaKey: true, repeat: true }, { view }), null);
+  assert.equal(type('q', { metaKey: true, shiftKey: true }, { view }), null);
+  assert.equal(type('q', { metaKey: true, altKey: true }, { view }), null);
+  assert.equal(type('q', { metaKey: true }, { view, dialogOpen: true }), null);
+  assert.equal(type('q', { metaKey: true }, { view, menuOpen: true }), null);
+  assert.equal(type('q', { metaKey: true }, { view, busy: true }), null);
+  assert.equal(type('q', { metaKey: true, isComposing: true }, { view }), null);
+ }
+});

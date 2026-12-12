@@ -242,6 +242,11 @@ func newPreferencesWindow(d *Desktop) *preferencesWindow {
 		exportData:     p.exportData,
 		importData:     p.importData,
 		update:         d.CheckForUpdates,
+		quit: func() {
+			if !v.busy.Peek() {
+				d.Quit()
+			}
+		},
 		close: func() {
 			if !v.busy.Peek() {
 				v.recordingShortcut.Set(false)

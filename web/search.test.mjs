@@ -104,8 +104,8 @@ async function app(t, permissionState = {}, appearance = {}) {
   return {
     get, calls, bridge, filters, views, settle, events, stored, state,
     dialog(open) { openDialog = open ? new Element() : null; },
-    async keydown(key) {
-      documentListeners.get('keydown')({ key, target: get('#list'), metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, keyCode: 0, defaultPrevented: false, preventDefault() {} });
+    async keydown(key, mods = {}) {
+      documentListeners.get('keydown')({ key, target: get('#list'), metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, keyCode: 0, defaultPrevented: false, preventDefault() {}, ...mods });
       await settle();
     },
     async input(q) { get('#search').value = q; get('#search').listeners.input(); },
@@ -374,6 +374,29 @@ test('the fullscreen button toggles fullscreen and updates its label and class',
   assert.equal(ui.get('#fullscreen').title, '还原窗口大小（⌘⇧F）');
   assert.equal(ui.get('#fullscreen').attributes['aria-label'], '还原窗口大小');
   assert.deepEqual(toggled.at(-1), ['fullscreen', true]);
+});
+
+test('the app menu exposes preferences, updates, feedback and quit, and Cmd+Q quits', async t => {
+  const ui = await app(t);
+  ui.calls.length = 0;
+  await ui.get('#app-menu-button').onclick();
+  assert.equal(ui.get('#app-menu').open, true);
+  assert.equal(ui.get('#app-menu-button').attributes['aria-expanded'], 'true');
+  const items = ui.get('#app-menu-items').children.filter(el => el.className?.includes('menu-item'));
+  assert.deepEqual(items.map(el => el.children[0].textContent), ['偏好设置…', '检查更新…', '问题反馈…', '退出 Clipnest']);
+
+  await items[0].onclick();
+  assert.equal(ui.get('#app-menu').open, false);
+  await ui.get('#app-menu-button').onclick();
+  await ui.get('#app-menu-items').children.filter(el => el.className?.includes('menu-item'))[1].onclick();
+  await ui.get('#app-menu-button').onclick();
+  await ui.get('#app-menu-items').children.filter(el => el.className?.includes('menu-item'))[2].onclick();
+  await ui.get('#app-menu-button').onclick();
+  await ui.get('#app-menu-items').children.filter(el => el.className?.includes('menu-item'))[3].onclick();
+  await ui.keydown('q', { metaKey: true });
+  await ui.settle();
+
+  assert.deepEqual(ui.calls.map(c => c.method), ['OpenPreferences', 'CheckForUpdates', 'OpenFeedback', 'Quit', 'Quit']);
 });
 
 const lastDetail = ui => ui.calls.filter(c => c.method === 'Detail').at(-1).args.join();

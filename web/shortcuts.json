@@ -13,6 +13,7 @@
       { "label": "打开偏好设置", "keys": ["⌘ ,"], "action": "settings" },
       { "label": "钉住或取消钉住面板", "note": "钉住后切到其他应用、粘贴后面板都不收起", "keys": ["⌘ P"], "action": "pin" },
       { "label": "全屏或还原面板", "keys": ["⌘ ⇧ F"], "action": "fullscreen" },
+      { "label": "退出 Clipnest", "keys": ["⌘ Q"], "action": "quit" },
       { "label": "清空搜索词，再按一次关闭面板", "keys": ["Esc"], "action": ["clear-search", "dismiss"] }
     ]
   },

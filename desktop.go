@@ -208,9 +208,34 @@ func (d *Desktop) OpenPermission() error {
 	return nil
 }
 
+const feedbackURL = "https://github.com/echoVic/clipnest/issues/new"
+
 // CheckForUpdates opens the update window, which says when Clipnest is up to
 // date or offers the new version.
 func (d *Desktop) CheckForUpdates() { updater.CheckForUpdates() }
+
+// OpenFeedback opens the GitHub issue page in the default browser and hides
+// an unpinned panel so the browser keeps focus.
+func (d *Desktop) OpenFeedback() error {
+	if err := mygo.Shell.OpenExternal(feedbackURL); err != nil {
+		return err
+	}
+	mygo.RunOnMain(func() {
+		if d.win != nil && d.win.IsVisible() && !d.pinned {
+			d.hide()
+		}
+	})
+	return nil
+}
+
+// Quit stops Clipnest when no mutating operation is in progress.
+func (d *Desktop) Quit() {
+	mygo.RunOnMain(func() {
+		if !d.busy && !d.quitting {
+			mygo.App.Quit()
+		}
+	})
+}
 func (d *Desktop) Pause(paused bool) (s PanelState, err error) {
 	mygo.RunOnMain(func() {
 		if d.busy {

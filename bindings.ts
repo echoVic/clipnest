@@ -169,6 +169,11 @@ export const Desktop = {
   movePhrase: bind<[string, number], void>("Desktop.MovePhrase", (id: string, delta: number) => [id, delta]),
   openClipboardPermission: bind<[], void>("Desktop.OpenClipboardPermission", () => []),
   /**
+   * OpenFeedback opens the GitHub issue page in the default browser and hides
+   * an unpinned panel so the browser keeps focus.
+   */
+  openFeedback: bind<[], void>("Desktop.OpenFeedback", () => []),
+  /**
    * OpenLink opens a link entry in the default browser, then hides the panel
    * without reactivating the source app, so the browser keeps focus. A failure
    * leaves the panel open to show the error.
@@ -189,6 +194,8 @@ export const Desktop = {
   phrases: bind<[string], Phrase[]>("Desktop.Phrases", (q: string) => [q]),
   privacy: bind<[], PrivacySettings>("Desktop.Privacy", () => []),
   promptPastePermission: bind<[number], string>("Desktop.PromptPastePermission", (session: number) => [session]),
+  /** Quit stops Clipnest when no mutating operation is in progress. */
+  quit: bind<[], void>("Desktop.Quit", () => []),
   /**
    * Reload swaps a showing panel's snapshot for a new one. The new snapshot is
    * opened and read in the background while the old one keeps serving the

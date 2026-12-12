@@ -33,6 +33,7 @@ type preferencesActions struct {
 	exportData        func()
 	importData        func()
 	update            func()
+	quit              func()
 	close             func()
 }
 
@@ -140,8 +141,14 @@ func (v *preferencesView) draw() {
 			v.actions.close()
 		}
 	}
+	quitApp := func() {
+		if !v.recordingShortcut.Get() && !v.confirmClear.Get() && !v.confirmWinV.Get() && !v.confirmMove.Get() && !v.busy.Get() && v.actions.quit != nil {
+			v.actions.quit()
+		}
+	}
 	ui.Shortcut(0, ui.KeyEscape, closeWindow)
 	ui.Shortcut(ui.Cmd, ui.KeyW, closeWindow)
+	ui.Shortcut(ui.Cmd, ui.KeyQ, quitApp)
 
 	tb := c.TitleBar()
 	ui.Column().Style(s.Size(s.Fill)).Children(func() {
@@ -337,7 +344,18 @@ func (v *preferencesView) general() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Text("遇到问题，或想提出建议？").Style(s.Grow(1), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-			ui.Link("发送反馈…", "https://github.com/echoVic/clipnest/issues/new")
+			ui.Link("发送反馈…", feedbackURL)
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Gap(5)).Children(func() {
+				ui.Text("退出应用").Style(s.FontWeight(500))
+				ui.Text("停止后台剪贴板记录并关闭所有窗口。").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			})
+			ui.Button("退出 Clipnest").
+				Disabled(func() bool { return v.actions.quit == nil || v.busy.Get() }).
+				Style(s.TextColor(s.Palette.Danger)).
+				OnClick(func() { v.actions.quit() })
 		})
 	})
 }

@@ -677,6 +677,7 @@ function moreButton() {
 function toggleMenu() {
   const menu = $('#action-menu');
   if (menu.open) { menu.close(); return; }
+  if ($('#app-menu').open) { $('#app-menu').close(); return; }
   const entry = currentEntry(); if (!entry || blocked() || choosing) return;
   const requested = context();
   const desktopPaste = demo || state.platform === 'darwin' || state.platform === 'windows';
@@ -709,11 +710,63 @@ function toggleMenu() {
   }
 }
 function moveMenuFocus(delta) {
-  const items = $$('#action-menu .menu-item'), current = items.indexOf(document.activeElement);
+  const open = $('#app-menu').open ? '#app-menu' : '#action-menu';
+  const items = $$(`${open} .menu-item`), current = items.indexOf(document.activeElement);
   items[current < 0 ? 0 : Math.max(0, Math.min(items.length - 1, current + delta))]?.focus();
 }
 // An action that opens its own dialog (editor, delete confirmation) keeps focus.
 $('#action-menu').addEventListener('close', () => {
+  if (!$('dialog[open]') && menuReturnFocus?.isConnected) menuReturnFocus.focus({ preventScroll: true });
+  menuReturnFocus = null;
+});
+async function checkForUpdates() {
+  if (busy) return;
+  if (demo) { toast('演示：桌面版会检查更新'); return; }
+  try { await call('CheckForUpdates'); } catch (e) { toast(message(e)); }
+}
+async function openFeedback() {
+  if (busy) return;
+  if (demo) { globalThis.open?.('https://github.com/echoVic/clipnest/issues/new', '_blank', 'noopener,noreferrer'); return; }
+  try { await call('OpenFeedback'); } catch (e) { toast(message(e)); }
+}
+async function quitApp() {
+  if (busy) return;
+  if (demo) { $('#panel').classList.add('dismissed'); toast('演示：桌面版会退出 Clipnest'); return; }
+  try { await call('Quit'); } catch (e) { toast(message(e)); }
+}
+function toggleAppMenu() {
+  const menu = $('#app-menu');
+  if (menu.open) { menu.close(); return; }
+  if (busy) return;
+  if ($('#action-menu').open) $('#action-menu').close();
+  const items = $('#app-menu-items'); items.replaceChildren();
+  const ctrl = ctrlPlatform();
+  const addItem = ({ label, shortcut, danger, run }) => {
+    const item = node('button', `menu-item${danger ? ' menu-danger' : ''}`); item.type = 'button'; item.setAttribute('role', 'menuitem');
+    item.append(node('span', '', label)); if (shortcut) item.append(node('kbd', '', shortcut));
+    item.onclick = () => { menu.close(); run(); };
+    item.addEventListener('pointermove', () => { if (document.activeElement !== item) item.focus({ preventScroll: true }); });
+    items.append(item);
+  };
+  addItem({ label: '偏好设置…', shortcut: ctrl ? 'Ctrl ,' : '⌘ ,', run: openSettings });
+  addItem({ label: '检查更新…', run: checkForUpdates });
+  addItem({ label: '问题反馈…', run: openFeedback });
+  const sep = node('div', 'menu-separator'); sep.setAttribute('role', 'separator'); items.append(sep);
+  addItem({ label: '退出 Clipnest', shortcut: ctrl ? 'Ctrl Q' : '⌘ Q', danger: true, run: quitApp });
+  const anchor = $('#app-menu-button').getBoundingClientRect?.();
+  if (anchor) {
+    menu.style.right = `${Math.max(8, (globalThis.innerWidth || 0) - anchor.right)}px`;
+    menu.style.top = `${Math.max(8, anchor.bottom + 6)}px`;
+    menu.style.bottom = 'auto';
+  }
+  menuReturnFocus = document.activeElement;
+  $('#app-menu-button').setAttribute('aria-expanded', 'true');
+  menu.showModal();
+  [...(items.children || [])].find(el => el.className?.includes('menu-item'))?.focus?.();
+}
+$('#app-menu-button').onclick = toggleAppMenu;
+$('#app-menu').addEventListener('close', () => {
+  $('#app-menu-button').setAttribute('aria-expanded', 'false');
   if (!$('dialog[open]') && menuReturnFocus?.isConnected) menuReturnFocus.focus({ preventScroll: true });
   menuReturnFocus = null;
 });
@@ -782,7 +835,7 @@ async function showShortcuts() {
     $('#shortcut-groups').textContent = '快捷键列表加载失败，重新打开偏好设置再试。';
   }
 }
-$('#settings').onclick = async () => {
+async function openSettings() {
   if (busy) return;
   if (!demo) {
     try { await call('OpenPreferences'); } catch (e) { toast(message(e)); }
@@ -794,7 +847,8 @@ $('#settings').onclick = async () => {
   await privacySettings.refresh();
   try { state.accessible = await call('Permission'); state.clipboardAccess = await call('ClipboardPermission'); header(); }
   catch (e) { toast(message(e)); }
-};
+}
+$('#settings').onclick = openSettings;
 $('#clipboard-settings').onclick = async () => {
   if (demo) { $('#clipboard-dialog').showModal(); return; }
   try { await call('OpenClipboardPermission'); } catch (e) { toast(message(e)); }
@@ -874,7 +928,7 @@ document.addEventListener('keydown', event => {
   // IME uses the legacy 229 key code, without closing its composition.
   if (event.key === 'Escape' && (event.isComposing || event.keyCode === 229)) { event.preventDefault(); return; }
   const typing = event.target.matches('input,textarea,select,[contenteditable=true]');
-  const action = keyAction(event, { demo, dialogOpen: !!$('dialog[open]'), busy, typing, atList: event.target === document.body || event.target === $('#list'), view, hasQuery: !!$('#search').value, hasSelection: pages.selected >= 0, menuOpen: $('#action-menu').open, count: pages.total });
+  const action = keyAction(event, { demo, dialogOpen: !!$('dialog[open]'), busy, typing, atList: event.target === document.body || event.target === $('#list'), view, hasQuery: !!$('#search').value, hasSelection: pages.selected >= 0, menuOpen: $('#action-menu').open || $('#app-menu').open, count: pages.total });
   if (!action) return;
   event.preventDefault();
   switch (action.type) {
@@ -887,9 +941,10 @@ document.addEventListener('keydown', event => {
     case 'clear-search': $('#search').value = ''; $('#clear-search').hidden = true; refresh(); $('#list').focus(); break;
     case 'dismiss': dismiss(); break;
     case 'search': $('#search').focus(); break;
-    case 'settings': $('#settings').click(); break;
+    case 'settings': openSettings(); break;
     case 'pin': togglePin(); break;
     case 'fullscreen': toggleFullscreen(); break;
+    case 'quit': quitApp(); break;
     case 'menu': toggleMenu(); break;
     case 'menu-move': moveMenuFocus(action.delta); break;
     case 'select': select(moveIndex(pages.selected, action.delta, pages.total)); if (!typing) $('#list').focus({ preventScroll: true }); break;

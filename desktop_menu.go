@@ -58,7 +58,7 @@ func (d *Desktop) trayMenu() *mygo.Menu {
 		}},
 		updater.MenuItem(),
 		{Label: "问题反馈…", Click: func(*mygo.MenuItem, *mygo.Window) {
-			_ = mygo.Shell.OpenExternal("https://github.com/echoVic/clipnest/issues/new")
+			_ = mygo.Shell.OpenExternal(feedbackURL)
 		}},
 		mygo.Separator(),
 		{Label: "退出 Clipnest", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},

@@ -22,6 +22,7 @@ export function keyAction(event, ctx) {
   if (command && !event.altKey && !event.shiftKey && key === ',') return { type: 'settings' };
   if (command && !event.altKey && !event.shiftKey && lower === 'p') return { type: 'pin' };
   if (command && event.shiftKey && !event.altKey && lower === 'f') return { type: 'fullscreen' };
+  if (command && !event.altKey && !event.shiftKey && !event.repeat && lower === 'q') return { type: 'quit' };
   // Shift is allowed: German and French layouts need it to type a slash.
   if (command && !event.altKey && key === '/') return ctx.hasSelection ? { type: 'menu' } : null;
   if (command && !event.altKey && !event.shiftKey && ctx.hasSelection) {
