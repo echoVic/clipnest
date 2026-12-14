@@ -307,9 +307,9 @@ func (s *exportSettings) check() error {
 		return nil
 	}
 	if s.Shortcut != "" {
-		// A common combination an older version saved is left out on
-		// import, not a damaged file.
-		if _, err := parseShortcutBinding(runtime.GOOS, s.Shortcut); err != nil && !errors.As(err, new(commonShortcutError)) {
+		// Clipnest's own paste combination is left out on import, not a
+		// damaged file; other common chords import with a warning.
+		if _, err := parseShortcutBinding(runtime.GOOS, s.Shortcut); err != nil && !errors.As(err, new(reservedShortcutError)) {
 			return err
 		}
 	}

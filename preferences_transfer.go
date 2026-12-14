@@ -84,6 +84,11 @@ func importDialog(plan ImportPlan, name string) mygo.MessageOptions {
 	if s := plan.Settings; s != nil {
 		add(plan.PrunedWithSettings != plan.Pruned, "同时导入设置的话，按文件里的保留策略会清理 %d 条", plan.PrunedWithSettings)
 		add(s.Platform != runtime.GOOS, "快捷键和排除的应用来自 %s，不会导入", platformName(s.Platform))
+		if s.Platform == runtime.GOOS && s.Shortcut != "" && shortcutMayConflict(runtime.GOOS, s.Shortcut) {
+			if binding, err := parseShortcutBinding(runtime.GOOS, s.Shortcut); err == nil {
+				add(true, "导入的唤起快捷键 %s 可能影响其他应用，将尝试由系统注册；部分输入法快捷键仍可能无法触发", binding.Label)
+			}
+		}
 	}
 	add(plan.SettingsProblem != "", "文件里的设置无效，不会导入：%s", plan.SettingsProblem)
 	if plan.nothingNew() {

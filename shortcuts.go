@@ -140,8 +140,19 @@ func shortcutPhysicalKeyName(code ui.KeyCode) (string, bool) {
 // Normalize the subset the recorder can produce, including the framework's
 // default CmdOrCtrl alias, so reselecting an active key does not register twice.
 func parseShortcutBinding(goos, accelerator string) (shortcutBinding, error) {
+	binding, mods, key, err := parseShortcutParts(goos, accelerator)
+	if err != nil {
+		return shortcutBinding{}, err
+	}
+	if pasteShortcut(goos, mods, key) {
+		return shortcutBinding{}, reservedShortcutError{binding.Label}
+	}
+	return binding, nil
+}
+
+func parseShortcutParts(goos, accelerator string) (shortcutBinding, ui.Modifiers, ui.Key, error) {
 	if len(accelerator) > 128 {
-		return shortcutBinding{}, errors.New("快捷键无效，请重新录入")
+		return shortcutBinding{}, 0, ui.KeyUnknown, errors.New("快捷键无效，请重新录入")
 	}
 	parts := strings.Split(accelerator, "+")
 	var mods ui.Modifiers
@@ -162,36 +173,53 @@ func parseShortcutBinding(goos, accelerator string) (shortcutBinding, error) {
 				mods |= ui.Ctrl
 			}
 		default:
-			return shortcutBinding{}, errors.New("快捷键无效，请重新录入")
+			return shortcutBinding{}, 0, ui.KeyUnknown, errors.New("快捷键无效，请重新录入")
 		}
 	}
 	name := strings.TrimSpace(parts[len(parts)-1])
 	for key, candidate := range shortcutKeyNames {
 		if strings.EqualFold(name, candidate) {
 			if binding, ok := shortcutBindingFromEvent(goos, mods, key, ui.KeyUnknown); ok {
-				if commonShortcut(goos, mods, key) {
-					return shortcutBinding{}, commonShortcutError{binding.Label}
-				}
-				return binding, nil
+				return binding, mods, key, nil
 			}
 		}
 	}
-	return shortcutBinding{}, errors.New("请使用修饰键加字母、数字、功能键或导航键")
+	return shortcutBinding{}, 0, ui.KeyUnknown, errors.New("请使用修饰键加字母、数字、功能键或导航键")
 }
 
-// commonShortcutError refuses a combination other apps rely on: as the
-// summon shortcut it would stop working everywhere.
-type commonShortcutError struct{ label string }
+// reservedShortcutError reserves the paste combination that Clipnest sends
+// itself for auto-paste and sequential paste.
+type reservedShortcutError struct{ label string }
 
-func (e commonShortcutError) Error() string {
-	return e.label + " 是常用快捷键，设成唤起快捷键后它在所有应用里都会失效，请再加一个修饰键"
+func (e reservedShortcutError) Error() string {
+	return e.label + " 是 Clipnest 的粘贴快捷键，不能设成唤起快捷键，请换一个组合"
 }
 
-// commonShortcut reports whether mods+key is pressed all day for typing,
-// copy and paste, moving and selecting text, or switching tabs, apps and
-// input sources. Clipnest itself pastes by sending ⌘V or Ctrl+V, which
-// would open the panel again instead of pasting. Win alone isn't limited:
-// Windows already holds the combinations it uses.
+// shortcutMayConflict marks combinations that commonly have another meaning
+// in the foreground app. Registration is the source of truth, so this only
+// asks for confirmation and never rejects a binding.
+func shortcutMayConflict(goos, accelerator string) bool {
+	_, mods, key, err := parseShortcutParts(goos, accelerator)
+	return err == nil && commonShortcut(goos, mods, key)
+}
+
+func pasteShortcut(goos string, mods ui.Modifiers, key ui.Key) bool {
+	if key != ui.KeyV {
+		return false
+	}
+	switch goos {
+	case "darwin":
+		return mods == ui.Super
+	case "windows":
+		return mods == ui.Ctrl
+	default:
+		return false
+	}
+}
+
+// commonShortcut reports whether mods+key is often used for typing, editing,
+// moving and selecting text, or switching tabs and apps. It is a warning
+// classification only; registration decides whether the chord is available.
 func commonShortcut(goos string, mods ui.Modifiers, key ui.Key) bool {
 	switch {
 	case key == ui.KeyF4 && (mods == ui.Ctrl || mods == ui.Alt):
@@ -218,9 +246,9 @@ var editingKeys = map[ui.Key]bool{ui.KeyEnter: true, ui.KeyEscape: true, ui.KeyB
 // shortcutConfigNotice is what startup says when the saved shortcut can't
 // be used and the defaults are tried instead.
 func shortcutConfigNotice(err error) string {
-	var common commonShortcutError
-	if errors.As(err, &common) {
-		return "已保存的快捷键 " + common.label + " 会挡住常用操作，已改用默认快捷键；可在「偏好设置 → 快捷键」中修改"
+	var reserved reservedShortcutError
+	if errors.As(err, &reserved) {
+		return "已保存的快捷键 " + reserved.label + " 与 Clipnest 的粘贴功能冲突，已改用默认快捷键；可在「偏好设置 → 快捷键」中修改"
 	}
 	return "快捷键配置无法读取，已尝试默认快捷键；可在「偏好设置 → 快捷键」中重新录入"
 }

@@ -138,32 +138,28 @@ func TestShortcutBindingUsesPhysicalPositionForGlobalRegistration(t *testing.T) 
 	}
 }
 
-// A summon shortcut is taken from every app, so the editing, typing and
-// window keys people press all day are refused.
-func TestCommonShortcutsAreRefused(t *testing.T) {
+// Common combinations are allowed through parsing so the system can decide
+// whether another application already owns them. Clipnest's own paste key is
+// still reserved because taking it would break paste and sequential paste.
+func TestShortcutBindingAllowsCommonChordsButReservesPaste(t *testing.T) {
 	for _, c := range []struct {
-		goos             string
-		refused, allowed []string
+		goos   string
+		paste  string
+		common []string
 	}{
-		{"darwin",
-			[]string{"Command+V", "Command+Q", "Command+Tab", "Command+Space", "Command+,", "Command+Left", "Ctrl+Space", "Ctrl+A", "Ctrl+V", "Ctrl+F4", "Shift+K", "Shift+Enter", "Alt+Left", "Alt+Backspace", "Alt+Tab", "Alt+F4", "Command+Shift+Left", "Alt+Shift+Right", "Shift+Ctrl+Tab"},
-			[]string{"CmdOrCtrl+Shift+V", "Alt+Shift+V", "Alt+Space", "Alt+V", "Command+F5", "Shift+F2", "Command+Alt+Left", "Ctrl+Alt+Shift+Left", "Command+Ctrl+Space"}},
-		{"windows",
-			[]string{"Ctrl+V", "Ctrl+C", "Ctrl+Space", "Ctrl+Right", "Ctrl+F4", "Alt+F4", "Alt+Tab", "Alt+Enter", "Shift+Delete", "Shift+Insert", "Ctrl+Shift+Left", "Ctrl+Shift+End"},
-			[]string{"CmdOrCtrl+Alt+V", "CmdOrCtrl+Shift+V", winVAccelerator, "Alt+Space", "Alt+V", "Ctrl+F12", "Ctrl+Alt+Left", "Super+Shift+K"}},
-		{"linux",
-			[]string{"Ctrl+V", "Shift+A", "Alt+Tab"},
-			[]string{"Ctrl+Shift+V", "Alt+Shift+V", "Super+K"}},
+		{"darwin", "Command+V", []string{"Command+Q", "Command+W", "Command+Tab", "Command+Space", "Ctrl+A", "Alt+Tab", "Shift+Enter"}},
+		{"windows", "Ctrl+V", []string{"Ctrl+C", "Ctrl+Space", "Ctrl+Right", "Alt+Tab", "Alt+F4", "Shift+Delete"}},
+		{"linux", "", []string{"Ctrl+V", "Shift+A", "Alt+Tab"}},
 	} {
-		for _, accelerator := range c.refused {
-			_, err := parseShortcutBinding(c.goos, accelerator)
-			if !errors.As(err, new(commonShortcutError)) {
-				t.Errorf("%s: %s was not refused as common: %v", c.goos, accelerator, err)
+		for _, accelerator := range c.common {
+			if _, err := parseShortcutBinding(c.goos, accelerator); err != nil {
+				t.Errorf("%s: %s should be accepted for registration to check: %v", c.goos, accelerator, err)
 			}
 		}
-		for _, accelerator := range c.allowed {
-			if _, err := parseShortcutBinding(c.goos, accelerator); err != nil {
-				t.Errorf("%s: %s: %v", c.goos, accelerator, err)
+		if c.paste != "" {
+			_, err := parseShortcutBinding(c.goos, c.paste)
+			if !errors.As(err, new(reservedShortcutError)) {
+				t.Errorf("%s: %s was not reserved for Clipnest paste: %v", c.goos, c.paste, err)
 			}
 		}
 		for _, choice := range shortcutChoicesFor(c.goos) {
@@ -172,20 +168,48 @@ func TestCommonShortcutsAreRefused(t *testing.T) {
 			}
 		}
 	}
-	_, err := parseShortcutBinding("windows", "Ctrl+V")
-	if err == nil || err.Error() != "Ctrl V 是常用快捷键，设成唤起快捷键后它在所有应用里都会失效，请再加一个修饰键" {
-		t.Fatal(err)
+}
+
+func TestShortcutWarningIsAdvisoryAndCoversOnlyCommonChords(t *testing.T) {
+	for _, goos := range []string{"darwin", "windows", "linux"} {
+		if !shortcutMayConflict(goos, "Alt+Tab") {
+			t.Errorf("%s: common app switch did not warn", goos)
+		}
+		if !shortcutMayConflict(goos, "Ctrl+`") {
+			t.Errorf("%s: Ctrl+grave should ask before taking the IDE shortcut", goos)
+		}
+		if _, err := parseShortcutBinding(goos, "Alt+Tab"); err != nil {
+			t.Errorf("%s: warning was treated as rejection: %v", goos, err)
+		}
+		if shortcutMayConflict(goos, "Ctrl+Alt+X") {
+			t.Errorf("%s: uncommon chord unexpectedly needs confirmation", goos)
+		}
 	}
 }
 
-// Older versions let a common combination be saved. It no longer
-// registers, and the notice says why instead of calling the file unreadable.
-func TestShortcutConfigReplacesASavedCommonCombination(t *testing.T) {
+func TestShortcutConfigLoadsACommonChordForSystemRegistration(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "shortcut.json")
-	if err := saveShortcutConfig(path, "Ctrl+V"); err == nil {
-		t.Fatal("saved Ctrl+V")
+	if err := writePrivateJSON(path, shortcutConfig{Version: shortcutConfigVersion, Accelerator: "Alt+Tab"}); err != nil {
+		t.Fatal(err)
 	}
-	if err := writePrivateJSON(path, shortcutConfig{Version: 1, Accelerator: "Ctrl+V"}); err != nil {
+	got, err := loadShortcutConfig(path)
+	if err != nil || got != "Alt+Tab" {
+		t.Fatalf("loaded common shortcut %q, %v", got, err)
+	}
+}
+
+// Older versions could save Clipnest's paste combination. It no longer
+// registers, and the notice says why instead of calling the file unreadable.
+func TestShortcutConfigReplacesASavedPasteCombination(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shortcut.json")
+	accelerator := pasteAccelerator()
+	if accelerator == "" {
+		t.Skip("current platform does not reserve a paste shortcut")
+	}
+	if err := saveShortcutConfig(path, accelerator); err == nil {
+		t.Fatalf("saved %s", accelerator)
+	}
+	if err := writePrivateJSON(path, shortcutConfig{Version: 1, Accelerator: accelerator}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := loadShortcutConfig(path)
@@ -194,9 +218,9 @@ func TestShortcutConfigReplacesASavedCommonCombination(t *testing.T) {
 	}
 	label := "Ctrl V"
 	if runtime.GOOS == "darwin" {
-		label = "⌃ V"
+		label = "⌘ V"
 	}
-	if notice := shortcutConfigNotice(err); notice != "已保存的快捷键 "+label+" 会挡住常用操作，已改用默认快捷键；可在「偏好设置 → 快捷键」中修改" {
+	if notice := shortcutConfigNotice(err); notice != "已保存的快捷键 "+label+" 与 Clipnest 的粘贴功能冲突，已改用默认快捷键；可在「偏好设置 → 快捷键」中修改" {
 		t.Fatal(notice)
 	}
 	if notice := shortcutConfigNotice(errors.New("快捷键配置无效")); notice != "快捷键配置无法读取，已尝试默认快捷键；可在「偏好设置 → 快捷键」中重新录入" {
