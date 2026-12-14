@@ -262,8 +262,8 @@ func TestImportSettingsFile(t *testing.T) {
 		"shortcut":     {func(s *exportSettings) { s.Shortcut = "Hyper+V" }, false},
 		"no shortcut":  {func(s *exportSettings) { s.Shortcut = "" }, true},
 		// Left out on import, not a damaged file.
-		"common shortcut": {func(s *exportSettings) { s.Shortcut = "Ctrl+V" }, true},
-		"duplicate apps":  {func(s *exportSettings) { s.ExcludedApps = append(s.ExcludedApps, s.ExcludedApps[0]) }, false},
+		"paste shortcut": {func(s *exportSettings) { s.Shortcut = pasteAccelerator() }, true},
+		"duplicate apps": {func(s *exportSettings) { s.ExcludedApps = append(s.ExcludedApps, s.ExcludedApps[0]) }, false},
 		"another platform's shortcut and apps": {func(s *exportSettings) {
 			s.Platform, s.Shortcut = "plan9", "Hyper+V"
 			s.ExcludedApps = append(s.ExcludedApps, s.ExcludedApps[0])

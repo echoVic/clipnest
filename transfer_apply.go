@@ -161,9 +161,9 @@ func (s *Storage) importFile(path string, withSettings bool, beforeCommit func()
 		if err := s.Exclusions.Replace(settings.ExcludedApps); err != nil {
 			result.Problems = append(result.Problems, "排除的应用没能保存："+err.Error())
 		}
-		var common commonShortcutError
-		if _, err := parseShortcutBinding(runtime.GOOS, settings.Shortcut); errors.As(err, &common) {
-			result.Problems = append(result.Problems, "没有导入快捷键 "+common.label+"：它是常用快捷键，设成唤起快捷键后会在所有应用里失效")
+		var reserved reservedShortcutError
+		if _, err := parseShortcutBinding(runtime.GOOS, settings.Shortcut); errors.As(err, &reserved) {
+			result.Problems = append(result.Problems, "没有导入快捷键 "+reserved.label+"：它与 Clipnest 的粘贴功能冲突，不能设成唤起快捷键")
 		} else {
 			result.Shortcut = settings.Shortcut
 		}

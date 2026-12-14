@@ -227,9 +227,9 @@ func TestPreferencesShortcutRecordingAndCancel(t *testing.T) {
 	}
 }
 
-// ⌘W would close windows in every app, so recording refuses it, says why
-// and waits for another chord, without closing settings.
-func TestPreferencesShortcutRefusesACommonChordAndResets(t *testing.T) {
+// ⌘W commonly closes a window, so recording warns before allowing it;
+// cancel keeps the old shortcut, confirm submits the chord.
+func TestPreferencesShortcutWarnsBeforeACommonChordAndCanConfirm(t *testing.T) {
 	v := settingsView()
 	v.tab.Set(shortcutsTab)
 	var saved string
@@ -239,15 +239,21 @@ func TestPreferencesShortcutRefusesACommonChordAndResets(t *testing.T) {
 	tt := ui.NewTester(v.draw, 620, 580)
 	tt.Click("修改唤起快捷键")
 	tt.Key(ui.Super, ui.KeyW)
-	if saved != "" || closed != 0 || !v.recordingShortcut.Peek() {
+	if saved != "" || closed != 0 || v.recordingShortcut.Peek() {
 		t.Fatalf("saved=%q closed=%d recording=%v", saved, closed, v.recordingShortcut.Peek())
 	}
-	if !tt.HasText("⌘ W 是常用快捷键，设成唤起快捷键后它在所有应用里都会失效，请再加一个修饰键") {
-		t.Fatal("no reason given", tt.Texts())
+	if !tt.HasText("可能影响其他应用") {
+		t.Fatal("no warning given", tt.Texts())
 	}
-	tt.Key(ui.Super|ui.Shift, ui.KeyW)
-	if saved != "Command+Shift+W" || v.recordingShortcut.Peek() {
-		t.Fatalf("saved=%q", saved)
+	tt.Click("取消")
+	if saved != "" || v.confirmShortcut.Peek() {
+		t.Fatalf("cancel changed shortcut: saved=%q confirming=%v", saved, v.confirmShortcut.Peek())
+	}
+	tt.Click("修改唤起快捷键")
+	tt.Key(ui.Super, ui.KeyW)
+	tt.Click("仍然使用")
+	if saved != "Command+W" || v.recordingShortcut.Peek() || v.confirmShortcut.Peek() {
+		t.Fatalf("saved=%q recording=%v confirming=%v", saved, v.recordingShortcut.Peek(), v.confirmShortcut.Peek())
 	}
 	tt.Click("恢复默认")
 	if saved != shortcutChoicesFor("darwin")[0].accelerator {
@@ -460,7 +466,12 @@ func TestPreferencesQuitButtonAndShortcut(t *testing.T) {
 	tt.Click("快捷键")
 	tt.Click("修改唤起快捷键")
 	tt.Key(ui.Super, ui.KeyQ)
-	if quits != 2 || !v.recordingShortcut.Peek() {
-		t.Fatalf("recording accepted or quit on Super+Q: quits=%d recording=%v", quits, v.recordingShortcut.Peek())
+	// Common chords are no longer refused: recording ends and the
+	// confirmation appears, but the in-window Cmd+Q quit must not fire.
+	if quits != 2 {
+		t.Fatalf("recording Super+Q quit the app: quits=%d", quits)
+	}
+	if v.recordingShortcut.Peek() || !v.confirmShortcut.Peek() {
+		t.Fatalf("Super+Q should ask for confirmation: recording=%v confirming=%v", v.recordingShortcut.Peek(), v.confirmShortcut.Peek())
 	}
 }

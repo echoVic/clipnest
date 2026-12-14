@@ -114,6 +114,25 @@ func TestImportDialog(t *testing.T) {
 	}
 }
 
+func TestImportDialogWarnsBeforeImportingACommonShortcut(t *testing.T) {
+	binding, err := parseShortcutBinding(runtime.GOOS, "Alt+Tab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := ImportPlan{
+		New:      1,
+		Manifest: exportManifest{App: "0.1.19", Platform: runtime.GOOS},
+		Settings: &exportSettings{Platform: runtime.GOOS, Shortcut: "Alt+Tab"},
+	}
+	if detail := importDialog(plan, "settings.zip").Detail; !strings.Contains(detail, "导入的唤起快捷键 "+binding.Label+" 可能影响其他应用") {
+		t.Fatalf("import confirmation did not warn about the shortcut: %s", detail)
+	}
+	plan.Settings.Platform = "another-platform"
+	if detail := importDialog(plan, "settings.zip").Detail; strings.Contains(detail, "可能影响其他应用") {
+		t.Fatalf("warned about a shortcut from another platform: %s", detail)
+	}
+}
+
 func TestTransferNotices(t *testing.T) {
 	if got := exportNotice("/Users/me/Downloads/a.zip", ExportSummary{History: 3, Phrases: 2, Sensitive: 1}, false); got != "已导出到 /Users/me/Downloads/a.zip：3 条历史、2 条常用语，1 条敏感条目没有导出" {
 		t.Error(got)

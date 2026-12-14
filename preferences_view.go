@@ -54,6 +54,8 @@ type preferencesView struct {
 	winVTarget        bool
 	confirmMove       *ui.Signal[bool]
 	moveTarget        moveTarget
+	confirmShortcut   *ui.Signal[bool]
+	pendingShortcut   string
 	ignoreDraft       *ui.Signal[string]
 }
 
@@ -71,6 +73,7 @@ func newPreferencesView() *preferencesView {
 		confirmClear:      ui.NewSignal(false),
 		confirmWinV:       ui.NewSignal(false),
 		confirmMove:       ui.NewSignal(false),
+		confirmShortcut:   ui.NewSignal(false),
 		ignoreDraft:       ui.NewSignal(""),
 	}
 }
@@ -134,15 +137,17 @@ func (v *preferencesView) draw() {
 	ui.Watch(v.tab.Get, func(tab, _ int) {
 		if tab != shortcutsTab {
 			v.recordingShortcut.Set(false)
+			v.confirmShortcut.Set(false)
+			v.pendingShortcut = ""
 		}
 	})
 	closeWindow := func() {
-		if !v.recordingShortcut.Get() && !v.confirmClear.Get() && !v.confirmWinV.Get() && !v.confirmMove.Get() && !v.busy.Get() && v.actions.close != nil {
+		if !v.recordingShortcut.Get() && !v.confirmClear.Get() && !v.confirmWinV.Get() && !v.confirmMove.Get() && !v.confirmShortcut.Get() && !v.busy.Get() && v.actions.close != nil {
 			v.actions.close()
 		}
 	}
 	quitApp := func() {
-		if !v.recordingShortcut.Get() && !v.confirmClear.Get() && !v.confirmWinV.Get() && !v.confirmMove.Get() && !v.busy.Get() && v.actions.quit != nil {
+		if !v.recordingShortcut.Get() && !v.confirmClear.Get() && !v.confirmWinV.Get() && !v.confirmMove.Get() && !v.confirmShortcut.Get() && !v.busy.Get() && v.actions.quit != nil {
 			v.actions.quit()
 		}
 	}
@@ -214,6 +219,16 @@ func (v *preferencesView) draw() {
 			}},
 		)
 	})
+	ui.AlertDialog(v.confirmShortcut, "这个快捷键可能影响其他应用", "这个组合通常有其他用途，或者会被其他应用占用。继续后 Clipnest 会先尝试注册；注册失败会保留原快捷键。部分输入法快捷键即使系统注册成功也可能无法触发。",
+		ui.AlertButton{Label: "取消", OnClick: func() { v.pendingShortcut = "" }},
+		ui.AlertButton{Label: "仍然使用", OnClick: func() {
+			accelerator := v.pendingShortcut
+			v.pendingShortcut = ""
+			if accelerator != "" && v.actions.shortcut != nil {
+				v.actions.shortcut(accelerator)
+			}
+		}},
+	)
 }
 
 // noticeText shows what the last action reported.
@@ -381,6 +396,8 @@ func (v *preferencesView) shortcuts() {
 					OnClick(func() {
 						next := !v.recordingShortcut.Get()
 						v.recordingShortcut.Set(next)
+						v.confirmShortcut.Set(false)
+						v.pendingShortcut = ""
 						v.setNotice("", false)
 						if next {
 							button.Focus()
@@ -477,6 +494,13 @@ func (v *preferencesView) shortcutKey(ev ui.KeyEvent) bool {
 	}
 	if _, err := parseShortcutBinding(v.state.Peek().Platform, binding.Accelerator); err != nil {
 		v.setNotice(err.Error(), true)
+		return true
+	}
+	if shortcutMayConflict(v.state.Peek().Platform, binding.Accelerator) {
+		v.recordingShortcut.Set(false)
+		v.setNotice("", false)
+		v.pendingShortcut = binding.Accelerator
+		v.confirmShortcut.Set(true)
 		return true
 	}
 	v.submitShortcut(binding.Accelerator)

@@ -166,18 +166,21 @@ func TestImportSkipsAnotherPlatformsShortcutAndApps(t *testing.T) {
 	}
 }
 
-// A file from an older version may hold a common combination like Ctrl+V:
-// everything else imports, and the shortcut stays as it is.
-func TestImportLeavesOutACommonShortcut(t *testing.T) {
+// A data file can hold Clipnest's paste combination: everything else imports,
+// but the conflicting shortcut stays as it is.
+func TestImportLeavesOutAPasteShortcut(t *testing.T) {
+	if pasteAccelerator() == "" {
+		t.Skip("current platform does not reserve a paste shortcut")
+	}
 	from := transferStorage(t)
 	addEntries(t, from, entry(t, "导入的"))
-	path := withSettings(t, exportOf(t, from, false), func(s *exportSettings) { s.Shortcut = "Ctrl+V" })
+	path := withSettings(t, exportOf(t, from, false), func(s *exportSettings) { s.Shortcut = pasteAccelerator() })
 	to := transferStorage(t)
 	result, err := to.Import(path, true)
 	if err != nil || result.New != 1 || !result.Settings || result.Shortcut != "" {
 		t.Fatalf("%+v %v", result, err)
 	}
-	if len(result.Problems) != 1 || !strings.HasPrefix(result.Problems[0], "没有导入快捷键 ") || !strings.Contains(result.Problems[0], "常用快捷键") {
+	if len(result.Problems) != 1 || !strings.HasPrefix(result.Problems[0], "没有导入快捷键 ") || !strings.Contains(result.Problems[0], "粘贴功能冲突") {
 		t.Fatal(result.Problems)
 	}
 }
