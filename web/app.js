@@ -434,6 +434,10 @@ async function updatePreview() {
       content = node('p', 'preview-text', e.masked);
     } else if (e.kind === 'image') {
       const stage = node('div', 'image-stage'); const img = new Image(); img.alt = e.title; img.src = `data:image/png;base64,${e.image}`; stage.append(img);
+      if (!demo) img.addEventListener('contextmenu', event => {
+        event.preventDefault();
+        if (session === state.session && currentEntry()?.id === e.id) toggleMenu();
+      });
       imageText = imageTextPreview(document, e, () => copyImageText(session, e.id));
       content = stage;
       if (imageText) {
@@ -633,6 +637,23 @@ async function openLink() {
     if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener,noreferrer'); else toast('只有链接可以打开');
   } catch (err) { toast(message(err)); }
 }
+async function saveImage() {
+  const entry = currentEntry();
+  if (blocked() || choosing || view !== 'history' || entry?.kind !== 'image') return;
+  const session = state.session;
+  choosing = true; actionButtons();
+  try {
+    if (demo) {
+      const image = await details.get(`history:${session}:${entry.id}`, () => call('Detail', session, entry.id));
+      if (!image?.image) throw new Error('图片无法读取');
+      if (session !== state.session || currentEntry()?.id !== entry.id) return;
+      const link = node('a'); link.href = `data:image/png;base64,${image.image}`; link.download = 'Clipnest.png'; link.click();
+    } else if (await call('SaveImage', session, entry.id)) {
+      toast('图片已保存');
+    }
+  } catch (err) { toast(message(err)); }
+  finally { choosing = false; actionButtons(); }
+}
 // The selected entry and every one above it wait for ⌘V once the panel hides.
 async function startSequence() {
   if (blocked() || choosing) return;
@@ -663,6 +684,7 @@ function perform(action) {
     case 'convert-case': choose(false, undefined, { mode: action.mode }); break;
     case 'merge-text': dialogs.openMerge(); break;
     case 'save-phrase': saveAsPhrase(); break;
+    case 'save-image': saveImage(); break;
     case 'open-link': openLink(); break;
     case 'image-text': { const e = currentEntry(); if (e && imageTextReady === e.id) copyImageText(state.session, e.id); break; }
     case 'delete': if (view === 'phrases') askDeletePhrase(); else removeEntry(); break;

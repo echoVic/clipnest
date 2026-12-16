@@ -21,8 +21,8 @@ test('history actions follow the entry kind', () => {
  assert.deepEqual(types({}), ['choose', 'copy', 'save-phrase', 'delete']);
  assert.deepEqual(types({ kind: 'code' }), ['choose', 'copy', 'save-phrase', 'delete']);
  assert.deepEqual(types({ kind: 'link' }), ['choose', 'copy', 'save-phrase', 'open-link', 'delete']);
- assert.deepEqual(types({ kind: 'image' }), ['choose', 'copy', 'delete']);
- assert.deepEqual(types({ kind: 'image', imageText: true }), ['choose', 'copy', 'image-text', 'delete']);
+ assert.deepEqual(types({ kind: 'image' }), ['choose', 'copy', 'save-image', 'delete']);
+ assert.deepEqual(types({ kind: 'image', imageText: true }), ['choose', 'copy', 'save-image', 'image-text', 'delete']);
 });
 test('a masked secret cannot become a phrase', () => {
  assert.deepEqual(types({ secret: true }), ['choose', 'copy', 'delete']);

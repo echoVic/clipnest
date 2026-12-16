@@ -26,8 +26,10 @@ class Element {
   addEventListener(event, fn) { this.listeners[event] = fn; }
   focus() {}
   matches() { return false; }
+  getBoundingClientRect() { return { right: 640, top: 360 }; }
   close() { this.open = false; }
   showModal() { this.open = true; }
+  querySelector(selector) { return this.children.find(child => child.className?.split(' ').includes(selector.slice(1))); }
   querySelectorAll() { return []; }
 }
 
@@ -81,6 +83,7 @@ async function app(t, permissionState = {}, appearance = {}) {
     window: { mygo: bridge }, location: { search: '' },
     localStorage: { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value) },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
+    Image: Element, innerWidth: 800, innerHeight: 480,
     ResizeObserver: class { observe() {} },
     requestAnimationFrame: fn => { frames.set(++frameID, fn); return frameID; },
     setTimeout: (fn, delay) => { timers.set(++timerID, { fn, at: clock + delay }); return timerID; },
@@ -120,6 +123,38 @@ async function app(t, permissionState = {}, appearance = {}) {
     async ready() { events.get('clipnest:panel')(state()); await settle(); },
   };
 }
+
+test('right-clicking an image uses the app save action for that history entry', async t => {
+  const image = { id: 'image-1', kind: 'image', title: '图片', created: 0, image: 'aW1hZ2U=' };
+  const ui = await app(t, { entries: [image], total: 1 });
+  ui.bridge.handle = method => {
+    if (method === 'Detail') return image;
+    if (method === 'SaveImage') return true;
+  };
+  await ui.reopen();
+  const img = ui.get('#preview-body').children[0].children[0];
+  let prevented = false;
+  img.listeners.contextmenu?.({ clientX: 500, clientY: 250, preventDefault() { prevented = true; } });
+  assert.ok(prevented, 'the embedded browser should not handle saving this image');
+  const save = ui.get('#action-menu-items').children.find(item => item.children[0]?.textContent === '图片另存为…');
+  assert.ok(save);
+  save.onclick(); await ui.settle();
+  assert.deepEqual(ui.calls.find(c => c.method === 'SaveImage')?.args, [2, image.id]);
+  assert.equal(ui.get('#toast').textContent, '图片已保存');
+
+  ui.bridge.handle = method => method === 'SaveImage' ? false : undefined;
+  ui.get('#toast').textContent = '';
+  img.listeners.contextmenu({ clientX: 500, clientY: 250, preventDefault() {} });
+  ui.get('#action-menu-items').children.find(item => item.children[0]?.textContent === '图片另存为…').onclick();
+  await ui.settle();
+  assert.equal(ui.get('#toast').textContent, '', 'canceling does not report success');
+
+  ui.bridge.handle = method => { if (method === 'SaveImage') throw Error('图片保存失败：目录无法写入'); };
+  img.listeners.contextmenu({ preventDefault() {} });
+  ui.get('#action-menu-items').children.find(item => item.children[0]?.textContent === '图片另存为…').onclick();
+  await ui.settle();
+  assert.equal(ui.get('#toast').textContent, '图片保存失败：目录无法写入');
+});
 
 test('input invalidates Search before debounce and propagates the latest revision to Page', async t => {
   const ui = await app(t);

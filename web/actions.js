@@ -16,6 +16,7 @@ export function entryActions({ view, kind, secret, entryPinned, imageText, index
   } else {
     if (sequence > 1) actions.push({ type: 'sequence', label: `从这条起顺序粘贴（${sequence} 条）`, shortcut: '' });
     actions.push({ type: 'pin-entry', label: entryPinned ? '取消置顶' : '置顶这条', shortcut: '' });
+    if (kind === 'image') actions.push({ type: 'save-image', label: '图片另存为…' });
     // A phrase would keep a masked secret in plain text.
     if (kind !== 'image' && !secret) actions.push({ type: 'save-phrase', label: '存为常用语', shortcut: key('⌘ S', 'Ctrl S') });
     if (!secret) {

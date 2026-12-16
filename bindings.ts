@@ -214,6 +214,11 @@ export const Desktop = {
    * before the webview finishes loading must take precedence over that restore.
    */
   restoreAppearance: bind<[ThemeSource], ThemeSource>("Desktop.RestoreAppearance", (source: ThemeSource) => [source]),
+  /**
+   * SaveImage exports the original PNG for an entry in the panel's snapshot.
+   * It returns false without an error when the user cancels the save dialog.
+   */
+  saveImage: bind<[number, string], boolean>("Desktop.SaveImage", (session: number, id: string) => [session, id]),
   savePhrase: bind<[string, string], Phrase>("Desktop.SavePhrase", (id: string, text: string) => [id, text]),
   savePrivacy: bind<[PrivacySettings], PrivacySettings>("Desktop.SavePrivacy", (s: PrivacySettings) => [s]),
   saveRetention: bind<[RetentionPolicy], PanelState>("Desktop.SaveRetention", (policy: RetentionPolicy) => [policy]),
