@@ -75,6 +75,10 @@ export interface PanelState {
   /** Pinned keeps the panel up when it loses the keyboard and after a paste. */
   pinned: boolean;
   fullscreen: boolean;
+  view: string;
+  viewRequest: number;
+  startView: string;
+  phrasesShortcut: string;
 }
 
 export interface PasteResult {
@@ -224,6 +228,7 @@ export const Desktop = {
   saveRetention: bind<[RetentionPolicy], PanelState>("Desktop.SaveRetention", (policy: RetentionPolicy) => [policy]),
   search: bind<[number, number], void>("Desktop.Search", (session: number, revision: number) => [session, revision]),
   sequenceCount: bind<[number, number, string, string, string], number>("Desktop.SequenceCount", (session: number, revision: number, q: string, kind: string, id: string) => [session, revision, q, kind, id]),
+  setActiveView: bind<[number, string], void>("Desktop.SetActiveView", (session: number, view: string) => [session, view]),
   setAppearance: bind<[ThemeSource], void>("Desktop.SetAppearance", (source: ThemeSource) => [source]),
   setEntryPinned: bind<[number, string, string, string, boolean], PanelReload>("Desktop.SetEntryPinned", (session: number, q: string, kind: string, id: string, pinned: boolean) => [session, q, kind, id, pinned]),
   /**

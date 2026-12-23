@@ -99,10 +99,12 @@ func (s *Storage) ExportSummary() (ExportSummary, error) {
 
 // exportOptions are what an export takes besides the storage.
 type exportOptions struct {
-	Secrets  bool   // include sensitive entries
-	Shortcut string // the summon shortcut, "" when none is registered
-	App      string // the Clipnest version
-	Now      time.Time
+	Secrets         bool   // include sensitive entries
+	Shortcut        string // the summon shortcut, "" when none is registered
+	PhrasesShortcut string // the phrases summon shortcut, "" when unset
+	StartView       string // default view when opening the panel
+	App             string // the Clipnest version
+	Now             time.Time
 	// read runs inside the snapshot, after the images; tests stall or fail
 	// the export there.
 	read func() error
@@ -116,7 +118,8 @@ func (s *Storage) Export(path string, opts exportOptions) (ExportSummary, error)
 	// The JSON settings are taken before the read starts.
 	settings := exportSettings{
 		Privacy: s.Privacy.Settings(), Platform: runtime.GOOS,
-		Shortcut: opts.Shortcut, ExcludedApps: s.Exclusions.List(),
+		Shortcut: opts.Shortcut, PhrasesShortcut: opts.PhrasesShortcut,
+		StartView: opts.StartView, ExcludedApps: s.Exclusions.List(),
 	}
 	db, tx, err := s.snapshot()
 	if err != nil {

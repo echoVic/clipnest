@@ -12,6 +12,8 @@ import (
 
 type preferencesActions struct {
 	shortcut          func(string)
+	phrasesShortcut   func(string)
+	startView         func(string)
 	appearance        func(mygo.ThemeSource)
 	pause             func(bool)
 	request           func()
@@ -38,44 +40,56 @@ type preferencesActions struct {
 }
 
 type preferencesView struct {
-	state             *ui.Signal[PreferencesState]
-	actions           preferencesActions
-	tab               *ui.Signal[int]
-	recordingShortcut *ui.Signal[bool]
-	busy              *ui.Signal[bool]
-	notice            *ui.Signal[string]
-	failed            *ui.Signal[bool]
-	maxMiB            *ui.Signal[float64]
-	keepDays          *ui.Signal[float64]
-	maxEntries        *ui.Signal[float64]
-	retentionDirty    bool
-	confirmClear      *ui.Signal[bool]
-	confirmWinV       *ui.Signal[bool]
-	winVTarget        bool
-	confirmMove       *ui.Signal[bool]
-	moveTarget        moveTarget
-	confirmShortcut   *ui.Signal[bool]
-	pendingShortcut   string
-	ignoreDraft       *ui.Signal[string]
+	state                    *ui.Signal[PreferencesState]
+	actions                  preferencesActions
+	tab                      *ui.Signal[int]
+	recordingShortcut        *ui.Signal[bool]
+	recordingPhrasesShortcut *ui.Signal[bool]
+	busy                     *ui.Signal[bool]
+	notice                   *ui.Signal[string]
+	failed                   *ui.Signal[bool]
+	maxMiB                   *ui.Signal[float64]
+	keepDays                 *ui.Signal[float64]
+	maxEntries               *ui.Signal[float64]
+	retentionDirty           bool
+	confirmClear             *ui.Signal[bool]
+	confirmWinV              *ui.Signal[bool]
+	winVTarget               bool
+	confirmMove              *ui.Signal[bool]
+	moveTarget               moveTarget
+	confirmShortcut          *ui.Signal[bool]
+	pendingShortcut          string
+	pendingShortcutTarget    string
+	ignoreDraft              *ui.Signal[string]
 }
 
 func newPreferencesView() *preferencesView {
 	return &preferencesView{
-		state:             ui.NewSignalFunc(PreferencesState{}, nil),
-		tab:               ui.NewSignal(0),
-		recordingShortcut: ui.NewSignal(false),
-		busy:              ui.NewSignal(false),
-		notice:            ui.NewSignal(""),
-		failed:            ui.NewSignal(false),
-		maxMiB:            ui.NewSignal(0.0),
-		keepDays:          ui.NewSignal(0.0),
-		maxEntries:        ui.NewSignal(0.0),
-		confirmClear:      ui.NewSignal(false),
-		confirmWinV:       ui.NewSignal(false),
-		confirmMove:       ui.NewSignal(false),
-		confirmShortcut:   ui.NewSignal(false),
-		ignoreDraft:       ui.NewSignal(""),
+		state:                    ui.NewSignalFunc(PreferencesState{}, nil),
+		tab:                      ui.NewSignal(0),
+		recordingShortcut:        ui.NewSignal(false),
+		recordingPhrasesShortcut: ui.NewSignal(false),
+		busy:                     ui.NewSignal(false),
+		notice:                   ui.NewSignal(""),
+		failed:                   ui.NewSignal(false),
+		maxMiB:                   ui.NewSignal(0.0),
+		keepDays:                 ui.NewSignal(0.0),
+		maxEntries:               ui.NewSignal(0.0),
+		confirmClear:             ui.NewSignal(false),
+		confirmWinV:              ui.NewSignal(false),
+		confirmMove:              ui.NewSignal(false),
+		confirmShortcut:          ui.NewSignal(false),
+		ignoreDraft:              ui.NewSignal(""),
 	}
+}
+
+func (v *preferencesView) isRecordingShortcut() bool {
+	return v.recordingShortcut.Get() || v.recordingPhrasesShortcut.Get()
+}
+
+func (v *preferencesView) stopRecordingShortcut() {
+	v.recordingShortcut.Set(false)
+	v.recordingPhrasesShortcut.Set(false)
 }
 
 func (v *preferencesView) setState(next PreferencesState) {
@@ -136,18 +150,19 @@ func (v *preferencesView) draw() {
 	applyPreferencesTheme(c)
 	ui.Watch(v.tab.Get, func(tab, _ int) {
 		if tab != shortcutsTab {
-			v.recordingShortcut.Set(false)
+			v.stopRecordingShortcut()
 			v.confirmShortcut.Set(false)
 			v.pendingShortcut = ""
+			v.pendingShortcutTarget = ""
 		}
 	})
 	closeWindow := func() {
-		if !v.recordingShortcut.Get() && !v.confirmClear.Get() && !v.confirmWinV.Get() && !v.confirmMove.Get() && !v.confirmShortcut.Get() && !v.busy.Get() && v.actions.close != nil {
+		if !v.isRecordingShortcut() && !v.confirmClear.Get() && !v.confirmWinV.Get() && !v.confirmMove.Get() && !v.confirmShortcut.Get() && !v.busy.Get() && v.actions.close != nil {
 			v.actions.close()
 		}
 	}
 	quitApp := func() {
-		if !v.recordingShortcut.Get() && !v.confirmClear.Get() && !v.confirmWinV.Get() && !v.confirmMove.Get() && !v.confirmShortcut.Get() && !v.busy.Get() && v.actions.quit != nil {
+		if !v.isRecordingShortcut() && !v.confirmClear.Get() && !v.confirmWinV.Get() && !v.confirmMove.Get() && !v.confirmShortcut.Get() && !v.busy.Get() && v.actions.quit != nil {
 			v.actions.quit()
 		}
 	}
@@ -220,11 +235,25 @@ func (v *preferencesView) draw() {
 		)
 	})
 	ui.AlertDialog(v.confirmShortcut, "这个快捷键可能影响其他应用", "这个组合通常有其他用途，或者会被其他应用占用。继续后 Clipnest 会先尝试注册；注册失败会保留原快捷键。部分输入法快捷键即使系统注册成功也可能无法触发。",
-		ui.AlertButton{Label: "取消", OnClick: func() { v.pendingShortcut = "" }},
+		ui.AlertButton{Label: "取消", OnClick: func() {
+			v.pendingShortcut = ""
+			v.pendingShortcutTarget = ""
+		}},
 		ui.AlertButton{Label: "仍然使用", OnClick: func() {
 			accelerator := v.pendingShortcut
+			target := v.pendingShortcutTarget
 			v.pendingShortcut = ""
-			if accelerator != "" && v.actions.shortcut != nil {
+			v.pendingShortcutTarget = ""
+			if accelerator == "" {
+				return
+			}
+			if target == "phrases" {
+				if v.actions.phrasesShortcut != nil {
+					v.actions.phrasesShortcut(accelerator)
+				}
+				return
+			}
+			if v.actions.shortcut != nil {
 				v.actions.shortcut(accelerator)
 			}
 		}},
@@ -339,6 +368,36 @@ func (v *preferencesView) general() {
 			)
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
+		v.row("打开面板时显示", "用主快捷键或菜单栏打开时显示的页面。", func() {
+			startViews := []struct{ value, label string }{
+				{startViewHistory, "历史"},
+				{startViewPhrases, "常用语"},
+				{startViewLast, "上次关闭时的页面"},
+			}
+			controlledSelect(
+				func() string {
+					current := normalizeStartView(v.state.Get().StartView)
+					for _, item := range startViews {
+						if item.value == current {
+							return item.label
+						}
+					}
+					return "历史"
+				},
+				[]string{"历史", "常用语", "上次关闭时的页面"},
+				"打开面板时显示", 180,
+				func() bool { return v.actions.startView == nil },
+				func(selected string) {
+					for _, item := range startViews {
+						if item.label == selected {
+							v.actions.startView(item.value)
+							return
+						}
+					}
+				},
+			)
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
 		// The field's label names the switch and toggles it when clicked.
 		v.row("登录时打开 Clipnest", "在后台运行，不弹出面板，用快捷键唤起。", func() {
 			controlledSwitch(
@@ -396,8 +455,10 @@ func (v *preferencesView) shortcuts() {
 					OnClick(func() {
 						next := !v.recordingShortcut.Get()
 						v.recordingShortcut.Set(next)
+						v.recordingPhrasesShortcut.Set(false)
 						v.confirmShortcut.Set(false)
 						v.pendingShortcut = ""
+						v.pendingShortcutTarget = ""
 						v.setNotice("", false)
 						if next {
 							button.Focus()
@@ -414,6 +475,50 @@ func (v *preferencesView) shortcuts() {
 		})
 		ui.Show(func() bool { return v.state.Get().ShortcutNotice != "" }, func() {
 			ui.Text(func() string { return v.state.Get().ShortcutNotice }).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
+		v.row("直接打开常用语", "点击快捷键修改，默认不设置。", func() {
+			ui.Column().Style(s.Align(s.End), s.Gap(6)).Children(func() {
+				var button ui.Element
+				button = ui.Button(func() string {
+					if v.recordingPhrasesShortcut.Get() {
+						return "按下快捷键…"
+					}
+					if shortcut := v.state.Get().PhrasesShortcut; shortcut != "" {
+						return shortcut
+					}
+					return "未设置"
+				}).Key("phrases-shortcut-recorder").Label("修改常用语快捷键").
+					Disabled(v.actions.phrasesShortcut == nil).
+					Style(s.When(v.recordingPhrasesShortcut, s.BorderWidth(1), s.BorderColor(s.Palette.Accent))).
+					OnFocusLeave(func() { v.recordingPhrasesShortcut.Set(false) }).
+					OnKey(func(ev ui.KeyEvent) bool { return v.shortcutKeyFor("phrases", ev) }).
+					OnKeyUp(func(ui.KeyEvent) bool { return v.recordingPhrasesShortcut.Get() && !v.busy.Get() }).
+					OnClick(func() {
+						next := !v.recordingPhrasesShortcut.Get()
+						v.recordingPhrasesShortcut.Set(next)
+						v.recordingShortcut.Set(false)
+						v.confirmShortcut.Set(false)
+						v.pendingShortcut = ""
+						v.pendingShortcutTarget = ""
+						v.setNotice("", false)
+						if next {
+							button.Focus()
+						}
+					})
+				ui.Show(v.recordingPhrasesShortcut, func() {
+					ui.Text("包含修饰键，Esc 取消").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				}, func() {
+					ui.Show(func() bool { return v.state.Get().PhrasesShortcut != "" }, func() {
+						ui.Button("清除").Disabled(v.actions.phrasesShortcut == nil).OnClick(func() {
+							v.actions.phrasesShortcut("")
+						})
+					})
+				})
+			})
+		})
+		ui.Show(func() bool { return v.state.Get().PhrasesShortcutNotice != "" }, func() {
+			ui.Text(func() string { return v.state.Get().PhrasesShortcutNotice }).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 		})
 		ui.Show(func() bool { return v.state.Get().Platform == "windows" }, func() {
 			ui.Row().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
@@ -470,14 +575,26 @@ func (v *preferencesView) shortcutRow(item shortcutItem) {
 }
 
 func (v *preferencesView) shortcutKey(ev ui.KeyEvent) bool {
-	if !v.recordingShortcut.Get() || v.busy.Get() {
+	return v.shortcutKeyFor("main", ev)
+}
+
+func (v *preferencesView) recordingSignalFor(target string) *ui.Signal[bool] {
+	if target == "phrases" {
+		return v.recordingPhrasesShortcut
+	}
+	return v.recordingShortcut
+}
+
+func (v *preferencesView) shortcutKeyFor(target string, ev ui.KeyEvent) bool {
+	recording := v.recordingSignalFor(target)
+	if !recording.Get() || v.busy.Get() {
 		return false
 	}
 	if ev.Repeat {
 		return true
 	}
 	if ev.Key == ui.KeyEscape {
-		v.recordingShortcut.Set(false)
+		recording.Set(false)
 		v.setNotice("", false)
 		return true
 	}
@@ -497,22 +614,38 @@ func (v *preferencesView) shortcutKey(ev ui.KeyEvent) bool {
 		return true
 	}
 	if shortcutMayConflict(v.state.Peek().Platform, binding.Accelerator) {
-		v.recordingShortcut.Set(false)
+		recording.Set(false)
 		v.setNotice("", false)
 		v.pendingShortcut = binding.Accelerator
+		v.pendingShortcutTarget = target
 		v.confirmShortcut.Set(true)
 		return true
 	}
-	v.submitShortcut(binding.Accelerator)
+	v.submitShortcutFor(target, binding.Accelerator)
 	return true
 }
 
 func (v *preferencesView) submitShortcut(accelerator string) {
-	if !v.recordingShortcut.Get() || v.busy.Get() {
+	if v.recordingPhrasesShortcut.Get() {
+		v.submitShortcutFor("phrases", accelerator)
 		return
 	}
-	v.recordingShortcut.Set(false)
+	v.submitShortcutFor("main", accelerator)
+}
+
+func (v *preferencesView) submitShortcutFor(target, accelerator string) {
+	recording := v.recordingSignalFor(target)
+	if !recording.Get() || v.busy.Get() {
+		return
+	}
+	recording.Set(false)
 	v.setNotice("", false)
+	if target == "phrases" {
+		if v.actions.phrasesShortcut != nil {
+			v.actions.phrasesShortcut(accelerator)
+		}
+		return
+	}
 	if v.actions.shortcut != nil {
 		v.actions.shortcut(accelerator)
 	}

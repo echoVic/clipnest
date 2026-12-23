@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"runtime"
 
 	"github.com/egoist/mygo"
@@ -11,17 +12,20 @@ import (
 var appearanceChanged = mygo.NewEvent[mygo.ThemeSource]("clipnest:appearance")
 
 type PreferencesState struct {
-	Appearance      mygo.ThemeSource `json:"appearance"`
-	Paused          bool             `json:"paused"`
-	Accessible      bool             `json:"accessible"`
-	ClipboardAccess ClipboardAccess  `json:"clipboardAccess"`
-	Shortcut        string           `json:"shortcut"`
-	ShortcutNotice  string           `json:"shortcutNotice"`
-	Storage         StorageStatus    `json:"storage"`
-	Platform        string           `json:"platform"`
-	Version         string           `json:"version"`
-	ExcludedApps    []ExcludedApp    `json:"excludedApps"`
-	Privacy         PrivacySettings  `json:"privacy"`
+	Appearance            mygo.ThemeSource `json:"appearance"`
+	Paused                bool             `json:"paused"`
+	Accessible            bool             `json:"accessible"`
+	ClipboardAccess       ClipboardAccess  `json:"clipboardAccess"`
+	Shortcut              string           `json:"shortcut"`
+	ShortcutNotice        string           `json:"shortcutNotice"`
+	PhrasesShortcut       string           `json:"phrasesShortcut"`
+	PhrasesShortcutNotice string           `json:"phrasesShortcutNotice"`
+	StartView             string           `json:"startView"`
+	Storage               StorageStatus    `json:"storage"`
+	Platform              string           `json:"platform"`
+	Version               string           `json:"version"`
+	ExcludedApps          []ExcludedApp    `json:"excludedApps"`
+	Privacy               PrivacySettings  `json:"privacy"`
 	// OpenAtLogin is the system's state, which the user can also change in
 	// System Settings or Task Manager.
 	OpenAtLogin bool `json:"openAtLogin"`
@@ -98,15 +102,26 @@ func (d *Desktop) applyShortcut(accelerator string) error {
 	if err != nil {
 		return err
 	}
-	var previous string
-	mygo.RunOnMain(func() { previous = d.shortcutAccelerator })
+	var previous, phrasesAcc string
+	var phraseConflict bool
+	mygo.RunOnMain(func() {
+		previous = d.shortcutAccelerator
+		phrasesAcc = d.phrasesShortcutAccelerator
+		phraseConflict = d.isPhraseSlotShortcutLocked(binding.Accelerator)
+	})
+	if phrasesAcc != "" && binding.Accelerator == phrasesAcc {
+		return errors.New("该快捷键已用于直接打开常用语，请换一个组合")
+	}
+	if phraseConflict {
+		return errors.New("该快捷键已绑定到某条常用语，请换一个组合")
+	}
 	committed, err := replaceShortcut(previous, binding.Accelerator, d.shortcutPath, d.shortcutPressed, shortcutOps{
 		register: func(acc string, show func()) (err error) {
 			mygo.RunOnMain(func() { err = mygo.GlobalShortcut.Register(acc, show) })
 			return
 		},
 		unregister: func(acc string) { mygo.RunOnMain(func() { mygo.GlobalShortcut.Unregister(acc) }) },
-		save:       saveShortcutConfig,
+		save:       func(path, acc string) error { return saveShortcutSettings(path, acc, phrasesAcc) },
 	})
 	if !committed {
 		return err
@@ -131,6 +146,134 @@ func (d *Desktop) applyShortcut(accelerator string) error {
 	return err
 }
 
+func (d *Desktop) setPhrasesShortcut(accelerator string) error {
+	if accelerator != "" {
+		if _, err := parseShortcutBinding(runtime.GOOS, accelerator); err != nil {
+			return err
+		}
+	}
+	started := false
+	mygo.RunOnMain(func() {
+		if !d.busy && !d.quitting {
+			d.busy, started = true, true
+		}
+	})
+	if !started {
+		return errors.New("正在处理其他操作，请稍后再试")
+	}
+	defer mygo.RunOnMain(func() { d.busy = false })
+	return d.applyPhrasesShortcut(accelerator)
+}
+
+func (d *Desktop) applyPhrasesShortcut(accelerator string) error {
+	var nextAcc, nextLabel string
+	if accelerator != "" {
+		binding, err := parseShortcutBinding(runtime.GOOS, accelerator)
+		if err != nil {
+			return err
+		}
+		nextAcc, nextLabel = binding.Accelerator, binding.Label
+	}
+	var previous, mainAcc string
+	var winVConflict, phraseConflict bool
+	mygo.RunOnMain(func() {
+		previous = d.phrasesShortcutAccelerator
+		mainAcc = d.shortcutAccelerator
+		winVConflict = d.winVRegistered && nextAcc == winVAccelerator
+		phraseConflict = nextAcc != "" && d.isPhraseSlotShortcutLocked(nextAcc)
+	})
+	if nextAcc != "" && nextAcc == mainAcc {
+		return errors.New("该快捷键已用于唤起面板，请换一个组合")
+	}
+	if phraseConflict {
+		return errors.New("该快捷键已绑定到某条常用语，请换一个组合")
+	}
+	if winVConflict {
+		return errors.New("Win+V 已用于打开 Clipnest，请换一个组合")
+	}
+	committed, err := replaceOptionalShortcut(previous, nextAcc, d.shortcutPath, d.phrasesShortcutPressed, shortcutOps{
+		register: func(acc string, show func()) (err error) {
+			mygo.RunOnMain(func() { err = mygo.GlobalShortcut.Register(acc, show) })
+			return
+		},
+		unregister: func(acc string) { mygo.RunOnMain(func() { mygo.GlobalShortcut.Unregister(acc) }) },
+		save:       func(path, acc string) error { return saveShortcutSettings(path, mainAcc, acc) },
+	})
+	if !committed {
+		return err
+	}
+	mygo.RunOnMain(func() {
+		d.phrasesShortcut, d.phrasesShortcutAccelerator = nextLabel, nextAcc
+		d.phrasesShortcutNotice = ""
+		if err != nil {
+			d.phrasesShortcutNotice = err.Error()
+		}
+		if previous == winVAccelerator && nextAcc != winVAccelerator {
+			d.registerWinV()
+		}
+		if d.win != nil && d.win.IsVisible() {
+			_ = panelChanged.Broadcast(d.snapshot())
+		}
+	})
+	return err
+}
+
+func (d *Desktop) setStartView(mode string) error {
+	if !validStartView(mode) {
+		return errors.New("无效的默认显示设置")
+	}
+	started := false
+	mygo.RunOnMain(func() {
+		if !d.busy && !d.quitting {
+			d.busy, started = true, true
+		}
+	})
+	if !started {
+		return errors.New("正在处理其他操作，请稍后再试")
+	}
+	defer mygo.RunOnMain(func() { d.busy = false })
+	return d.applyStartView(mode)
+}
+
+func (d *Desktop) applyStartView(mode string) error {
+	if !validStartView(mode) {
+		return errors.New("无效的默认显示设置")
+	}
+	var path, lastView string
+	mygo.RunOnMain(func() {
+		if d.panelViewTimer != nil {
+			d.panelViewTimer.Stop()
+			d.panelViewTimer = nil
+		}
+		d.panelViewDirty = false
+		path = d.panelViewPath
+		lastView = normalizePanelView(d.lastView)
+	})
+	var saveErr error
+	if path != "" {
+		d.panelViewMu.Lock()
+		saveErr = savePanelViewConfig(path, panelViewConfig{
+			Version:   panelViewVersion,
+			StartView: mode,
+			LastView:  lastView,
+		})
+		d.panelViewMu.Unlock()
+		if saveErr != nil && !writeReplaced(saveErr) {
+			return fmt.Errorf("默认显示设置保存失败：%w", saveErr)
+		}
+	}
+	mygo.RunOnMain(func() {
+		d.startView = mode
+		if d.win != nil && d.win.IsVisible() {
+			_ = panelChanged.Broadcast(d.snapshot())
+		}
+	})
+	if saveErr != nil {
+		return fmt.Errorf("默认显示已生效，但保存确认失败：%w", saveErr)
+	}
+	return nil
+}
+
 func (d *Desktop) setAppearance(source mygo.ThemeSource) {
 	d.appearanceInitialized = true
 	mygo.Theme.SetSource(source)
@@ -145,8 +288,11 @@ func (d *Desktop) preferencesState() PreferencesState {
 	return PreferencesState{
 		Appearance: mygo.Theme.Source(), Paused: d.h.IsPaused(), Accessible: d.n.Accessible(),
 		ClipboardAccess: d.clipboardAccess, Shortcut: d.shortcut, Storage: d.StorageStatus(),
-		ShortcutNotice: d.shortcutNotice,
-		Platform:       runtime.GOOS, Version: applicationVersion(), ExcludedApps: d.ExcludedApps(),
+		ShortcutNotice:        d.shortcutNotice,
+		PhrasesShortcut:       d.phrasesShortcut,
+		PhrasesShortcutNotice: d.phrasesShortcutNotice,
+		StartView:             normalizeStartView(d.startView),
+		Platform:              runtime.GOOS, Version: applicationVersion(), ExcludedApps: d.ExcludedApps(),
 		Privacy: d.Privacy(), OpenAtLogin: mygo.App.OpenAtLogin(), ImageTextNote: imageTextNote(),
 		WinV: d.winVState(), WinVNotice: d.winVNotice,
 		DataDir: d.data.dir, DataDirDefault: samePath(d.data.dir, d.data.defaultDir),
@@ -179,6 +325,16 @@ func newPreferencesWindow(d *Desktop) *preferencesWindow {
 	v.actions = preferencesActions{
 		shortcut: func(accelerator string) {
 			p.run(func() error { return d.setShortcut(accelerator) }, "快捷键已更新", false)
+		},
+		phrasesShortcut: func(accelerator string) {
+			success := "常用语快捷键已清除"
+			if accelerator != "" {
+				success = "常用语快捷键已更新"
+			}
+			p.run(func() error { return d.setPhrasesShortcut(accelerator) }, success, false)
+		},
+		startView: func(mode string) {
+			p.run(func() error { return d.setStartView(mode) }, "默认显示已更新", false)
 		},
 		appearance: func(source mygo.ThemeSource) {
 			if err := d.SetAppearance(source); err != nil {
@@ -249,7 +405,7 @@ func newPreferencesWindow(d *Desktop) *preferencesWindow {
 		},
 		close: func() {
 			if !v.busy.Peek() {
-				v.recordingShortcut.Set(false)
+				v.stopRecordingShortcut()
 				p.win.Hide()
 			}
 		},
@@ -264,9 +420,9 @@ func newPreferencesWindow(d *Desktop) *preferencesWindow {
 	p.win.SetMenu(mygo.NewMenu(nil))
 	p.win.OnFocus(p.refresh)
 	p.win.OnBlur(func() {
-		v.recordingShortcut.Set(false)
+		v.stopRecordingShortcut()
 	})
-	p.win.OnHide(func() { v.recordingShortcut.Set(false) })
+	p.win.OnHide(func() { v.stopRecordingShortcut() })
 	p.win.OnClose(func(e *mygo.CloseEvent) {
 		if !d.quitting {
 			e.PreventDefault()

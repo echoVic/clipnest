@@ -63,12 +63,14 @@ type exportPhrases struct {
 // exportSettings are the settings an export carries. The shortcut and the
 // excluded apps belong to Platform.
 type exportSettings struct {
-	Retention    RetentionPolicy `json:"retention"`
-	ImageText    bool            `json:"imageText"`
-	Privacy      PrivacySettings `json:"privacy"`
-	Platform     string          `json:"platform"`
-	Shortcut     string          `json:"shortcut"`
-	ExcludedApps []ExcludedApp   `json:"excludedApps"`
+	Retention       RetentionPolicy `json:"retention"`
+	ImageText       bool            `json:"imageText"`
+	Privacy         PrivacySettings `json:"privacy"`
+	Platform        string          `json:"platform"`
+	Shortcut        string          `json:"shortcut"`
+	PhrasesShortcut string          `json:"phrasesShortcut,omitempty"`
+	StartView       string          `json:"startView,omitempty"`
+	ExcludedApps    []ExcludedApp   `json:"excludedApps"`
 }
 
 var (

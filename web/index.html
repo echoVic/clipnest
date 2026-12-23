@@ -81,6 +81,7 @@
     <section id="preferences-general" role="tabpanel" aria-labelledby="preferences-general-tab">
       <section class="settings-group" aria-labelledby="general-group-title"><h3 id="general-group-title">界面与操作</h3>
         <div class="setting-row"><label for="theme">外观</label><select id="theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></div>
+        <div class="setting-row"><label for="start-view">打开面板时显示</label><select id="start-view"><option value="history">历史</option><option value="phrases">常用语</option><option value="last">上次关闭时的页面</option></select></div>
       </section>
       <section class="settings-group" aria-labelledby="about-group-title"><h3 id="about-group-title">版本与反馈</h3>
         <div class="setting-row"><div><strong id="app-version">Clipnest</strong><p>每 4 小时自动检查更新。</p></div><span id="check-update-wrap"><button id="check-update" class="secondary" type="button">检查更新…</button></span></div>
@@ -134,6 +135,7 @@
     <section id="preferences-shortcuts" role="tabpanel" aria-labelledby="preferences-shortcuts-tab" hidden>
       <section class="settings-group" aria-labelledby="summon-group-title"><h3 id="summon-group-title">唤起</h3>
         <div class="setting-row"><div><strong>唤起或收起面板</strong><p>桌面版可以在这里修改。</p></div><kbd id="shortcut-label">⌘ ⇧ V</kbd></div>
+        <div class="setting-row"><div><strong>直接打开常用语</strong><p>桌面版可以在这里设置，默认不设置。</p></div><kbd id="phrases-shortcut-label">未设置</kbd></div>
       </section>
       <div id="shortcut-groups"></div>
     </section>

@@ -53,8 +53,33 @@ func (d *Desktop) startPhraseShortcuts() {
 	}
 }
 
+func (d *Desktop) isPhraseSlotShortcutLocked(accelerator string) bool {
+	if accelerator == "" {
+		return false
+	}
+	for index, active := range d.phraseKeysActive {
+		if !active {
+			continue
+		}
+		acc := phraseAccelerator(runtime.GOOS, index+1)
+		if binding, err := parseShortcutBinding(runtime.GOOS, acc); err == nil && binding.Accelerator == accelerator {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *Desktop) registerPhraseShortcut(slot int) error {
 	accelerator := phraseAccelerator(runtime.GOOS, slot)
+	if binding, err := parseShortcutBinding(runtime.GOOS, accelerator); err == nil {
+		conflict := false
+		mygo.RunOnMain(func() {
+			conflict = binding.Accelerator == d.shortcutAccelerator || binding.Accelerator == d.phrasesShortcutAccelerator
+		})
+		if conflict {
+			return errors.New("该快捷键已用于唤起面板")
+		}
+	}
 	if err := mygo.GlobalShortcut.Register(accelerator, func() { d.pasteBoundPhrase(slot) }); err != nil {
 		return err
 	}

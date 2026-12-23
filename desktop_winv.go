@@ -27,7 +27,7 @@ func (d *Desktop) registerWinV() {
 // registerWinVHotkey adds Win+V beside the summon shortcut, unless the
 // summon shortcut is Win+V already.
 func (d *Desktop) registerWinVHotkey() error {
-	if d.winVRegistered || d.shortcutAccelerator == winVAccelerator {
+	if d.winVRegistered || d.shortcutAccelerator == winVAccelerator || d.phrasesShortcutAccelerator == winVAccelerator {
 		return nil
 	}
 	if err := mygo.GlobalShortcut.Register(winVAccelerator, d.winVPressed); err != nil {
@@ -47,7 +47,7 @@ func (d *Desktop) unregisterWinVHotkey() {
 // winVPressed toggles the panel. While a summon shortcut is being recorded,
 // Win+V is not offered as one: it already opens the panel.
 func (d *Desktop) winVPressed() {
-	if d.preferences != nil && d.preferences.view.recordingShortcut.Get() && d.preferences.win.IsVisible() {
+	if d.preferences != nil && d.preferences.view.isRecordingShortcut() && d.preferences.win.IsVisible() {
 		return
 	}
 	d.show()

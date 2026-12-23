@@ -300,6 +300,9 @@ func (s *exportSettings) check() error {
 	if _, err := s.Privacy.compile(); err != nil {
 		return err
 	}
+	if s.StartView != "" && !validStartView(s.StartView) {
+		return errors.New("默认显示页面设置无效")
+	}
 	if s.Platform == "" {
 		return errors.New("没有写明来自哪个平台")
 	}
@@ -310,6 +313,11 @@ func (s *exportSettings) check() error {
 		// Clipnest's own paste combination is left out on import, not a
 		// damaged file; other common chords import with a warning.
 		if _, err := parseShortcutBinding(runtime.GOOS, s.Shortcut); err != nil && !errors.As(err, new(reservedShortcutError)) {
+			return err
+		}
+	}
+	if s.PhrasesShortcut != "" {
+		if _, err := parseShortcutBinding(runtime.GOOS, s.PhrasesShortcut); err != nil && !errors.As(err, new(reservedShortcutError)) {
 			return err
 		}
 	}

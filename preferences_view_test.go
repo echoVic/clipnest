@@ -475,3 +475,91 @@ func TestPreferencesQuitButtonAndShortcut(t *testing.T) {
 		t.Fatalf("Super+Q should ask for confirmation: recording=%v confirming=%v", v.recordingShortcut.Peek(), v.confirmShortcut.Peek())
 	}
 }
+
+func TestPreferencesStartViewSelect(t *testing.T) {
+	v := settingsView()
+	var saved []string
+	v.actions.startView = func(mode string) { saved = append(saved, mode) }
+	tt := ui.NewTester(v.draw, 620, 580)
+	if !tt.HasText("打开面板时显示") || !tt.HasText("历史") {
+		t.Fatal("start view setting missing", tt.Texts())
+	}
+	if err := tt.Click("历史"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("常用语"); err != nil {
+		t.Fatal(err)
+	}
+	v.updateState(func(s *PreferencesState) { s.StartView = startViewPhrases })
+	tt.Frame()
+	if err := tt.Click("常用语"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("上次关闭时的页面"); err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 2 || saved[0] != startViewPhrases || saved[1] != startViewLast {
+		t.Fatalf("startView callbacks = %v", saved)
+	}
+}
+
+func TestPreferencesPhrasesShortcutRecordingAndClear(t *testing.T) {
+	v := settingsView()
+	v.tab.Set(shortcutsTab)
+	var mainSaved, phrasesSaved []string
+	closed, quits := 0, 0
+	v.actions.shortcut = func(acc string) { mainSaved = append(mainSaved, acc) }
+	v.actions.phrasesShortcut = func(acc string) { phrasesSaved = append(phrasesSaved, acc) }
+	v.actions.close = func() { closed++ }
+	v.actions.quit = func() { quits++ }
+	tt := ui.NewTester(v.draw, 620, 580)
+	if !tt.HasText("直接打开常用语") || !tt.HasText("未设置") || tt.HasText("清除") {
+		t.Fatal("unexpected initial phrases shortcut state", tt.Texts())
+	}
+
+	// Cancel with Escape without closing settings.
+	if err := tt.Click("修改常用语快捷键"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("按下快捷键…") {
+		t.Fatal("phrases recording prompt missing", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	if v.recordingPhrasesShortcut.Peek() || closed != 0 {
+		t.Fatalf("Escape closed or stayed recording: recording=%v closed=%d", v.recordingPhrasesShortcut.Peek(), closed)
+	}
+
+	// Record a non-conflicting shortcut.
+	tt.Click("修改常用语快捷键")
+	tt.Key(ui.Super|ui.Shift, ui.KeyP)
+	if len(phrasesSaved) != 1 || phrasesSaved[0] != "Command+Shift+P" || len(mainSaved) != 0 {
+		t.Fatalf("phrasesSaved=%v mainSaved=%v", phrasesSaved, mainSaved)
+	}
+	v.updateState(func(s *PreferencesState) {
+		s.PhrasesShortcut = "⌘ ⇧ P"
+		s.PhrasesShortcutNotice = "测试提示"
+	})
+	tt.Frame()
+	if !tt.HasText("⌘ ⇧ P") || !tt.HasText("清除") || !tt.HasText("测试提示") {
+		t.Fatal("updated phrases shortcut or notice missing", tt.Texts())
+	}
+
+	// Common chord warns and confirms to phrasesShortcut (not main shortcut).
+	tt.Click("修改常用语快捷键")
+	tt.Key(ui.Super, ui.KeyQ)
+	if quits != 0 || !v.confirmShortcut.Peek() || v.recordingPhrasesShortcut.Peek() {
+		t.Fatalf("quits=%d confirming=%v recording=%v", quits, v.confirmShortcut.Peek(), v.recordingPhrasesShortcut.Peek())
+	}
+	tt.Click("仍然使用")
+	if len(phrasesSaved) != 2 || phrasesSaved[1] != "Command+Q" || len(mainSaved) != 0 {
+		t.Fatalf("common chord dispatched wrong target: phrasesSaved=%v mainSaved=%v", phrasesSaved, mainSaved)
+	}
+
+	// Clear resets to unset.
+	if err := tt.Click("清除"); err != nil {
+		t.Fatal(err)
+	}
+	if len(phrasesSaved) != 3 || phrasesSaved[2] != "" {
+		t.Fatalf("clear did not pass empty accelerator: %v", phrasesSaved)
+	}
+}

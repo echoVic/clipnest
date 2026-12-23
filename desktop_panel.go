@@ -151,6 +151,10 @@ func panelBounds(area mygo.Rectangle) mygo.Rectangle {
 // Reopening the app or a second instance presents the existing panel. Only
 // the shortcut and tray button toggle it, preserving the selected target.
 func (d *Desktop) openPanel() {
+	d.openPanelWithView(resolveStartView(d.startView, d.lastView))
+}
+
+func (d *Desktop) openPanelWithView(view string) {
 	if d.busy || d.quitting || d.win == nil || d.win.IsDestroyed() {
 		return
 	}
@@ -161,6 +165,11 @@ func (d *Desktop) openPanel() {
 	if d.win.IsVisible() {
 		d.win.Focus()
 		return
+	}
+	d.currentView = normalizePanelView(view)
+	if d.lastView != d.currentView {
+		d.lastView = d.currentView
+		d.schedulePanelViewSave()
 	}
 	d.target = d.n.Target()
 	d.capture()
@@ -202,6 +211,40 @@ func (d *Desktop) show() {
 	}
 }
 
+func (d *Desktop) showPhrases() {
+	if d.busy || d.quitting || d.win == nil || d.win.IsDestroyed() {
+		return
+	}
+	if d.permissionActive() {
+		d.permission.win.Focus()
+		return
+	}
+	switch phrasesPanelToggle(d.win.IsVisible(), d.pinned, d.win.IsFocused(), d.currentView) {
+	case toggleSwitchView:
+		d.trackTarget()
+		d.currentView = startViewPhrases
+		if d.lastView != startViewPhrases {
+			d.lastView = startViewPhrases
+			d.schedulePanelViewSave()
+		}
+		d.viewRequest++
+		releaseForeground := d.n.acquireForeground()
+		d.win.Focus()
+		releaseForeground()
+		_ = panelChanged.Broadcast(d.snapshot())
+	case toggleFocus:
+		d.trackTarget()
+		releaseForeground := d.n.acquireForeground()
+		d.win.Focus()
+		releaseForeground()
+	case toggleClose:
+		d.hide()
+		d.n.Activate(d.target)
+	default:
+		d.openPanelWithView(startViewPhrases)
+	}
+}
+
 type shortcutChoice struct {
 	accelerator string
 	label       string
@@ -232,6 +275,7 @@ func shortcutChoicesFor(goos string) []shortcutChoice {
 }
 
 func (d *Desktop) registerShortcuts() {
+	defer d.registerPhrasesShortcut()
 	choices := shortcutChoicesFor(runtime.GOOS)
 	if d.shortcutAccelerator != "" {
 		if saved, err := parseShortcutBinding(runtime.GOOS, d.shortcutAccelerator); err == nil {
@@ -261,10 +305,41 @@ func (d *Desktop) registerShortcuts() {
 	d.notice = d.shortcutNotice
 }
 
+func (d *Desktop) registerPhrasesShortcut() {
+	saved := d.phrasesShortcutAccelerator
+	d.phrasesShortcut, d.phrasesShortcutAccelerator = "", ""
+	if saved == "" {
+		return
+	}
+	binding, err := parseShortcutBinding(runtime.GOOS, saved)
+	if err != nil {
+		d.phrasesShortcutNotice = phrasesShortcutConfigNotice(err)
+		return
+	}
+	if binding.Accelerator == d.shortcutAccelerator {
+		d.phrasesShortcutNotice = "已保存的常用语快捷键与唤起面板快捷键冲突，已停用；可在「偏好设置 → 快捷键」中重新设置"
+		return
+	}
+	if err := mygo.GlobalShortcut.Register(binding.Accelerator, d.phrasesShortcutPressed); err != nil {
+		d.phrasesShortcutNotice = "常用语快捷键 " + binding.Label + " 被占用或系统不支持，已停用；可在「偏好设置 → 快捷键」中重新设置"
+		return
+	}
+	d.phrasesShortcut, d.phrasesShortcutAccelerator = binding.Label, binding.Accelerator
+	d.phrasesShortcutNotice = ""
+}
+
 func (d *Desktop) shortcutPressed() {
-	if d.preferences != nil && d.preferences.view.recordingShortcut.Get() && d.preferences.win.IsVisible() {
+	if d.preferences != nil && d.preferences.view.isRecordingShortcut() && d.preferences.win.IsVisible() {
 		d.preferences.view.submitShortcut(d.shortcutAccelerator)
 		return
 	}
 	d.show()
+}
+
+func (d *Desktop) phrasesShortcutPressed() {
+	if d.preferences != nil && d.preferences.view.isRecordingShortcut() && d.preferences.win.IsVisible() {
+		d.preferences.view.submitShortcut(d.phrasesShortcutAccelerator)
+		return
+	}
+	d.showPhrases()
 }

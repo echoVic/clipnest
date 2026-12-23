@@ -157,12 +157,56 @@ func TestImportSkipsAnotherPlatformsShortcutAndApps(t *testing.T) {
 	path := withSettings(t, exportOf(t, from, false), func(s *exportSettings) {
 		s.Platform = "plan9"
 		s.Privacy.ClearSync = false
+		s.PhrasesShortcut = "Alt+P"
+		s.StartView = startViewPhrases
 		s.ExcludedApps = []ExcludedApp{{BundleID: "com.example.vault", Name: "Vault"}}
 	})
 	to := transferStorage(t)
 	result, err := to.Import(path, true)
-	if err != nil || result.Shortcut != "" || len(to.Exclusions.List()) != 0 || to.Privacy.Settings().ClearSync {
+	if err != nil || result.Shortcut != "" || result.PhrasesShortcut != "" || result.StartView != startViewPhrases || len(to.Exclusions.List()) != 0 || to.Privacy.Settings().ClearSync {
 		t.Fatalf("%+v %v %v", result, err, to.Exclusions.List())
+	}
+}
+
+func TestImportCarriesStartViewAndSamePlatformPhrasesShortcut(t *testing.T) {
+	from := transferStorage(t)
+	exportPath := filepath.Join(t.TempDir(), "export.zip")
+	if _, err := from.Export(exportPath, exportOptions{
+		Shortcut:        "Alt+V",
+		PhrasesShortcut: "Alt+P",
+		StartView:       startViewLast,
+		App:             "0.1.24",
+		Now:             time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	to := transferStorage(t)
+	result, err := to.Import(exportPath, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Settings || result.Shortcut != "Alt+V" || result.PhrasesShortcut != "Alt+P" || result.StartView != startViewLast || len(result.Problems) != 0 {
+		t.Fatalf("%+v", result)
+	}
+
+	// Duplicate with main shortcut is skipped with a problem, while valid startView still imports.
+	dupPath := withSettings(t, exportPath, func(s *exportSettings) {
+		s.PhrasesShortcut = "Alt+V"
+	})
+	dupRes, err := to.Import(dupPath, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dupRes.PhrasesShortcut != "" || dupRes.StartView != startViewLast || len(dupRes.Problems) != 1 || !strings.Contains(dupRes.Problems[0], "与唤起面板快捷键重复") {
+		t.Fatalf("%+v", dupRes)
+	}
+
+	// Invalid startView fails settings check.
+	badStartView := withSettings(t, exportPath, func(s *exportSettings) {
+		s.StartView = "invalid"
+	})
+	if _, err := to.Import(badStartView, true); err == nil {
+		t.Fatal("expected invalid startView to fail import")
 	}
 }
 
@@ -174,13 +218,18 @@ func TestImportLeavesOutAPasteShortcut(t *testing.T) {
 	}
 	from := transferStorage(t)
 	addEntries(t, from, entry(t, "导入的"))
-	path := withSettings(t, exportOf(t, from, false), func(s *exportSettings) { s.Shortcut = pasteAccelerator() })
+	path := withSettings(t, exportOf(t, from, false), func(s *exportSettings) {
+		s.Shortcut = pasteAccelerator()
+		s.PhrasesShortcut = pasteAccelerator()
+	})
 	to := transferStorage(t)
 	result, err := to.Import(path, true)
-	if err != nil || result.New != 1 || !result.Settings || result.Shortcut != "" {
+	if err != nil || result.New != 1 || !result.Settings || result.Shortcut != "" || result.PhrasesShortcut != "" {
 		t.Fatalf("%+v %v", result, err)
 	}
-	if len(result.Problems) != 1 || !strings.HasPrefix(result.Problems[0], "没有导入快捷键 ") || !strings.Contains(result.Problems[0], "粘贴功能冲突") {
+	if len(result.Problems) != 2 ||
+		!strings.HasPrefix(result.Problems[0], "没有导入快捷键 ") || !strings.Contains(result.Problems[0], "粘贴功能冲突") ||
+		!strings.HasPrefix(result.Problems[1], "没有导入常用语快捷键 ") || !strings.Contains(result.Problems[1], "粘贴功能冲突") {
 		t.Fatal(result.Problems)
 	}
 }

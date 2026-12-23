@@ -19,34 +19,98 @@ type shortcutBinding struct {
 }
 
 type shortcutConfig struct {
-	Version     int    `json:"version"`
-	Accelerator string `json:"accelerator"`
+	Version            int    `json:"version"`
+	Accelerator        string `json:"accelerator,omitempty"`
+	PhrasesAccelerator string `json:"phrasesAccelerator,omitempty"`
 }
 
 func loadShortcutConfig(path string) (string, error) {
+	mainAcc, mainErr, _, _ := loadShortcutSettings(path)
+	return mainAcc, mainErr
+}
+
+func loadShortcutSettings(path string) (mainAcc string, mainErr error, phrasesAcc string, phrasesErr error) {
 	var config shortcutConfig
 	if err := decodePrivateJSON(path, &config); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", nil
+			return "", nil, "", nil
 		}
-		return "", err
+		return "", err, "", nil
 	}
-	if config.Version != shortcutConfigVersion || strings.TrimSpace(config.Accelerator) == "" || len(config.Accelerator) > 128 {
-		return "", fmt.Errorf("快捷键配置无效")
+	mainRaw := strings.TrimSpace(config.Accelerator)
+	phrasesRaw := strings.TrimSpace(config.PhrasesAccelerator)
+	if config.Version != shortcutConfigVersion || (mainRaw == "" && phrasesRaw == "") {
+		return "", fmt.Errorf("快捷键配置无效"), "", nil
 	}
-	binding, err := parseShortcutBinding(runtime.GOOS, config.Accelerator)
-	return binding.Accelerator, err
+	if mainRaw != "" {
+		if len(mainRaw) > 128 {
+			mainErr = fmt.Errorf("快捷键配置无效")
+		} else if binding, err := parseShortcutBinding(runtime.GOOS, mainRaw); err != nil {
+			mainErr = err
+		} else {
+			mainAcc = binding.Accelerator
+		}
+	}
+	if phrasesRaw != "" {
+		if len(phrasesRaw) > 128 {
+			phrasesErr = fmt.Errorf("快捷键配置无效")
+		} else if binding, err := parseShortcutBinding(runtime.GOOS, phrasesRaw); err != nil {
+			phrasesErr = err
+		} else {
+			phrasesAcc = binding.Accelerator
+		}
+	}
+	if mainAcc != "" && phrasesAcc != "" && mainAcc == phrasesAcc {
+		phrasesAcc = ""
+		phrasesErr = errors.New("常用语快捷键与唤起面板快捷键重复")
+	}
+	return mainAcc, mainErr, phrasesAcc, phrasesErr
 }
 
 func saveShortcutConfig(path, accelerator string) error {
 	if strings.TrimSpace(accelerator) == "" || len(accelerator) > 128 {
 		return errors.New("快捷键配置无效")
 	}
-	binding, err := parseShortcutBinding(runtime.GOOS, accelerator)
+	return saveShortcutSettings(path, accelerator, "")
+}
+
+func saveShortcutSettings(path, mainAcc, phrasesAcc string) error {
+	normalize := func(acc string) (string, error) {
+		acc = strings.TrimSpace(acc)
+		if acc == "" {
+			return "", nil
+		}
+		if len(acc) > 128 {
+			return "", errors.New("快捷键配置无效")
+		}
+		binding, err := parseShortcutBinding(runtime.GOOS, acc)
+		if err != nil {
+			return "", err
+		}
+		return binding.Accelerator, nil
+	}
+	normMain, err := normalize(mainAcc)
 	if err != nil {
 		return err
 	}
-	return writePrivateJSON(path, shortcutConfig{Version: shortcutConfigVersion, Accelerator: binding.Accelerator})
+	normPhrases, err := normalize(phrasesAcc)
+	if err != nil {
+		return err
+	}
+	if normMain != "" && normMain == normPhrases {
+		return errors.New("常用语快捷键不能与唤起面板快捷键相同")
+	}
+	if normMain == "" && normPhrases == "" {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	return writePrivateJSON(path, shortcutConfig{
+		Version:            shortcutConfigVersion,
+		Accelerator:        normMain,
+		PhrasesAccelerator: normPhrases,
+	})
 }
 
 func shortcutBindingFromEvent(goos string, mods ui.Modifiers, key ui.Key, physical any) (shortcutBinding, bool) {
@@ -253,6 +317,14 @@ func shortcutConfigNotice(err error) string {
 	return "快捷键配置无法读取，已尝试默认快捷键；可在「偏好设置 → 快捷键」中重新录入"
 }
 
+func phrasesShortcutConfigNotice(err error) string {
+	var reserved reservedShortcutError
+	if errors.As(err, &reserved) {
+		return "已保存的常用语快捷键 " + reserved.label + " 与 Clipnest 的粘贴功能冲突，已停用；可在「偏好设置 → 快捷键」中重新设置"
+	}
+	return "常用语快捷键配置无法读取，已停用；可在「偏好设置 → 快捷键」中重新设置"
+}
+
 type shortcutOps struct {
 	register   func(string, func()) error
 	unregister func(string)
@@ -279,6 +351,24 @@ func replaceShortcut(previous, next, path string, show func(), ops shortcutOps) 
 	}
 	if err != nil {
 		return true, fmt.Errorf("快捷键已生效，但保存确认失败：%w", err)
+	}
+	return true, nil
+}
+
+// replaceOptionalShortcut handles shortcuts that may also be cleared (next == "").
+func replaceOptionalShortcut(previous, next, path string, show func(), ops shortcutOps) (bool, error) {
+	if next != "" {
+		return replaceShortcut(previous, next, path, show, ops)
+	}
+	err := ops.save(path, "")
+	if err != nil && !writeReplaced(err) {
+		return false, fmt.Errorf("快捷键保存失败，已保留原设置：%w", err)
+	}
+	if previous != "" {
+		ops.unregister(previous)
+	}
+	if err != nil {
+		return true, fmt.Errorf("快捷键已清除，但保存确认失败：%w", err)
 	}
 	return true, nil
 }

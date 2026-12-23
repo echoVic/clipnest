@@ -33,8 +33,12 @@ type PanelState struct {
 	// Sequence counts the entries a running paste sequence has left; 0 when none runs.
 	Sequence int `json:"sequence"`
 	// Pinned keeps the panel up when it loses the keyboard and after a paste.
-	Pinned     bool `json:"pinned"`
-	Fullscreen bool `json:"fullscreen"`
+	Pinned          bool   `json:"pinned"`
+	Fullscreen      bool   `json:"fullscreen"`
+	View            string `json:"view"`
+	ViewRequest     uint64 `json:"viewRequest"`
+	StartView       string `json:"startView"`
+	PhrasesShortcut string `json:"phrasesShortcut"`
 }
 type PasteResult struct {
 	Copied  bool   `json:"copied"`
@@ -44,44 +48,47 @@ type PasteResult struct {
 
 // Desktop's fields are main-thread-only; persistence has its own locks.
 type Desktop struct {
-	h                     *History
-	p                     *Phrases
-	storage               *Storage
-	n                     *nativeBridge
-	win                   *mygo.Window
-	tray                  *mygo.Tray
-	entries               []Entry
-	total                 int
-	loading               bool
-	view                  *historyView
-	cancelView            context.CancelFunc
-	session               uint64
-	target                targetApp
-	lastRevision          int64
-	observedRevision      int64
-	observedSource        targetApp
-	sourceObserved        bool
-	lastID                string
-	recent                recentCopy
-	sequence              *pasteSequence
-	clipboardAccess       ClipboardAccess
-	preferences           *preferencesWindow
-	appPicker             *applicationPicker
-	permission            *permissionWindow
-	appearanceInitialized bool
-	notice                string
-	shortcut              string
-	shortcutAccelerator   string
-	shortcutPath          string
-	shortcutNotice        string
-	phraseKeys            phraseShortcutConfig
-	phraseKeysActive      [3]bool
-	deleteBoundPhrase     func(string) error
-	winVNotice            string
-	data                  dataDirInfo
-	winVRegistered        bool
-	busy                  bool
-	quitting              bool
+	h                          *History
+	p                          *Phrases
+	storage                    *Storage
+	n                          *nativeBridge
+	win                        *mygo.Window
+	tray                       *mygo.Tray
+	entries                    []Entry
+	total                      int
+	loading                    bool
+	view                       *historyView
+	cancelView                 context.CancelFunc
+	session                    uint64
+	target                     targetApp
+	lastRevision               int64
+	observedRevision           int64
+	observedSource             targetApp
+	sourceObserved             bool
+	lastID                     string
+	recent                     recentCopy
+	sequence                   *pasteSequence
+	clipboardAccess            ClipboardAccess
+	preferences                *preferencesWindow
+	appPicker                  *applicationPicker
+	permission                 *permissionWindow
+	appearanceInitialized      bool
+	notice                     string
+	shortcut                   string
+	shortcutAccelerator        string
+	shortcutPath               string
+	shortcutNotice             string
+	phrasesShortcut            string
+	phrasesShortcutAccelerator string
+	phrasesShortcutNotice      string
+	phraseKeys                 phraseShortcutConfig
+	phraseKeysActive           [3]bool
+	deleteBoundPhrase          func(string) error
+	winVNotice                 string
+	data                       dataDirInfo
+	winVRegistered             bool
+	busy                       bool
+	quitting                   bool
 	// pinned keeps the panel up; hiding it unpins. handingOff marks the brief
 	// hide that takes the keyboard from a pinned panel on macOS.
 	pinned          bool
@@ -91,6 +98,14 @@ type Desktop struct {
 	panelSizeDirty  bool
 	panelSizeTimer  *time.Timer
 	panelLayoutMu   sync.Mutex
+	panelViewPath   string
+	startView       string
+	lastView        string
+	currentView     string
+	viewRequest     uint64
+	panelViewDirty  bool
+	panelViewTimer  *time.Timer
+	panelViewMu     sync.Mutex
 	fullscreen      bool
 	restoreBounds   mygo.Rectangle
 	placingPanel    bool
@@ -103,15 +118,37 @@ func (d *Desktop) snapshot() PanelState {
 	for _, e := range d.entries {
 		summaries = append(summaries, e.summary())
 	}
+	view := d.currentView
+	if !validPanelView(view) {
+		view = resolveStartView(d.startView, d.lastView)
+	}
 	return PanelState{
 		Session: d.session, Entries: summaries, Total: d.total, Loading: d.loading, Paused: paused, Accessible: d.n.Accessible(),
 		ClipboardAccess: d.clipboardAccess,
 		Target:          d.target.Name, Platform: runtime.GOOS, Notice: d.notice, Shortcut: d.shortcut,
 		Storage: d.StorageStatus(), Version: applicationVersion(), Sequence: d.sequenceRemaining(),
 		Pinned: d.pinned, Fullscreen: d.fullscreen,
+		View: view, ViewRequest: d.viewRequest, StartView: normalizeStartView(d.startView), PhrasesShortcut: d.phrasesShortcut,
 	}
 }
 func (d *Desktop) State() (s PanelState) { mygo.RunOnMain(func() { s = d.snapshot() }); return }
+
+func (d *Desktop) SetActiveView(session uint64, view string) error {
+	if !validPanelView(view) {
+		return errors.New("无效的页面")
+	}
+	mygo.RunOnMain(func() {
+		if session != d.session || d.quitting {
+			return
+		}
+		d.currentView = view
+		if d.lastView != view {
+			d.lastView = view
+			d.schedulePanelViewSave()
+		}
+	})
+	return nil
+}
 
 func (d *Desktop) StorageStatus() StorageStatus { return d.storage.Status() }
 

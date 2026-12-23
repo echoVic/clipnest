@@ -83,8 +83,11 @@ export function createDemo({ version = '开发版', accessible = true, legacySto
   let privacy = checkPrivacy({ secrets: 'mask', clearSync: true, ignore: [] });
   const status = () => ({ ...storage, retention: { ...storage.retention } });
   let sequence = 0, pinned = false, fullscreen = false;
+  let startView = 'history', lastView = 'history', currentView = 'history', viewRequest = 0;
+  const phrasesShortcut = '';
+  const resolveStartView = () => startView === 'phrases' ? 'phrases' : startView === 'last' ? lastView : 'history';
   const phraseSlots = ['', '', ''];
-  const state = () => ({ session, loading, total: entries.length, entries: loading ? [] : matching('', 'all').slice(0, 50).map(summary), paused, clipboardAccess, accessible, version, target: '备忘录', platform: 'demo', notice: '', shortcut: '⌘ ⇧ V', storage: status(), sequence, pinned, fullscreen });
+  const state = () => ({ session, loading, total: entries.length, entries: loading ? [] : matching('', 'all').slice(0, 50).map(summary), paused, clipboardAccess, accessible, version, target: '备忘录', platform: 'demo', notice: '', shortcut: '⌘ ⇧ V', phrasesShortcut, startView, view: currentView, viewRequest, storage: status(), sequence, pinned, fullscreen });
   const emit = () => { for (const fn of listeners) fn(state()); };
   const fresh = (publishLoading = false) => {
     session++; revision = 0; loading = true; clearTimeout(readyTimer);
@@ -107,7 +110,18 @@ export function createDemo({ version = '开发版', accessible = true, legacySto
     on(event, fn) { if (event === 'clipnest:panel') listeners.add(fn); return () => listeners.delete(fn); },
     async call(method, ...args) {
     switch (method) {
-      case 'State': return fresh(true);
+      case 'State': currentView = resolveStartView(); lastView = currentView; return fresh(true);
+      case 'SetStartView': {
+        if (!['history', 'phrases', 'last'].includes(args[0])) throw Error('无效的默认显示设置');
+        startView = args[0];
+        return state();
+      }
+      case 'SetActiveView': {
+        checkSession(args[0]);
+        if (!['history', 'phrases'].includes(args[1])) throw Error('无效的页面');
+        currentView = lastView = args[1];
+        return null;
+      }
       case 'StorageStatus': return status();
       case 'ExcludedApps': return exclusions();
       case 'Privacy': return checkPrivacy(privacy);

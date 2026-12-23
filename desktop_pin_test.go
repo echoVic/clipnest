@@ -33,6 +33,30 @@ func TestPanelToggle(t *testing.T) {
 	}
 }
 
+func TestPhrasesPanelToggle(t *testing.T) {
+	for _, c := range []struct {
+		visible, pinned, focused bool
+		currentView              string
+		want                     toggleAction
+	}{
+		{false, false, false, startViewHistory, toggleOpen},
+		{false, false, false, startViewPhrases, toggleOpen},
+		{true, false, true, startViewHistory, toggleSwitchView},
+		{true, false, false, startViewHistory, toggleSwitchView},
+		{true, true, false, startViewHistory, toggleSwitchView},
+		{true, true, true, startViewHistory, toggleSwitchView},
+		{true, false, true, startViewPhrases, toggleClose},
+		{true, false, false, startViewPhrases, toggleClose},
+		{true, true, true, startViewPhrases, toggleClose},
+		{true, true, false, startViewPhrases, toggleFocus},
+	} {
+		if got := phrasesPanelToggle(c.visible, c.pinned, c.focused, c.currentView); got != c.want {
+			t.Errorf("phrasesPanelToggle(visible %v, pinned %v, focused %v, view %q) = %v, want %v",
+				c.visible, c.pinned, c.focused, c.currentView, got, c.want)
+		}
+	}
+}
+
 func TestTrackedTargetKeepsTheLastOtherApp(t *testing.T) {
 	editor, browser := targetApp{PID: 10, Name: "Editor"}, targetApp{PID: 20, Name: "Browser"}
 	if got := trackedTarget(editor, browser); got != browser {

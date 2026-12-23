@@ -363,3 +363,29 @@ test('the demo reloads the history and finds the selected entry', async () => {
  const stale = await call('Reload', opened.session, '', 'all', '');
  assert.equal(stale.state.session, state.session + 1); assert.equal(stale.index, -1);
 });
+
+test('demo start view setting resolves history, phrases and last view across reopens', async () => {
+ const { call } = createDemo();
+ const initial = await call('State');
+ assert.equal(initial.startView, 'history');
+ assert.equal(initial.view, 'history');
+ assert.equal(initial.phrasesShortcut, '');
+
+ await assert.rejects(call('SetStartView', 'unknown'), /无效的默认显示设置/);
+ const phrasesMode = await call('SetStartView', 'phrases');
+ assert.equal(phrasesMode.startView, 'phrases');
+ assert.equal((await call('State')).view, 'phrases');
+
+ const lastMode = await call('SetStartView', 'last');
+ assert.equal(lastMode.startView, 'last');
+ const reopened = await call('State');
+ assert.equal(reopened.view, 'phrases');
+
+ await call('SetActiveView', reopened.session, 'history');
+ assert.equal((await call('State')).view, 'history');
+ const reopenedHistory = await call('State');
+ await call('SetActiveView', reopenedHistory.session, 'phrases');
+ assert.equal((await call('State')).view, 'phrases');
+ await assert.rejects(call('SetActiveView', reopenedHistory.session + 99, 'history'), /会话/);
+ await assert.rejects(call('SetActiveView', (await call('State')).session, 'other'), /无效的页面/);
+});

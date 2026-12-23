@@ -89,6 +89,11 @@ func importDialog(plan ImportPlan, name string) mygo.MessageOptions {
 				add(true, "导入的唤起快捷键 %s 可能影响其他应用，将尝试由系统注册；部分输入法快捷键仍可能无法触发", binding.Label)
 			}
 		}
+		if s.Platform == runtime.GOOS && s.PhrasesShortcut != "" && shortcutMayConflict(runtime.GOOS, s.PhrasesShortcut) {
+			if binding, err := parseShortcutBinding(runtime.GOOS, s.PhrasesShortcut); err == nil {
+				add(true, "导入的常用语快捷键 %s 可能影响其他应用，将尝试由系统注册；部分输入法快捷键仍可能无法触发", binding.Label)
+			}
+		}
 	}
 	add(plan.SettingsProblem != "", "文件里的设置无效，不会导入：%s", plan.SettingsProblem)
 	if plan.nothingNew() {

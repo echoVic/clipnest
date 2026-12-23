@@ -90,6 +90,8 @@ function header() {
   $('#record-pause').disabled = busy;
   $('#destination').textContent = state.target ? `粘贴到 ${state.target}` : '选中后可复制';
   $('#shortcut-label').textContent = state.shortcut;
+  $('#phrases-shortcut-label').textContent = state.phrasesShortcut || '未设置';
+  if (state.startView) $('#start-view').value = state.startView;
   $('#app-version').textContent = `Clipnest ${state.version || '开发版'}`;
   $('#notice').hidden = !state.notice; $('#notice').textContent = state.notice;
   const banner = sequenceBanner(state.sequence, ctrlPlatform());
@@ -219,7 +221,14 @@ function showView() {
   $('#list').setAttribute('aria-label', view === 'phrases' ? '常用语' : '复制历史');
 }
 // The search text stays, so a query typed on the wrong page carries over.
-function switchView(next) { if (busy || next === view) return; view = next; showView(); refresh(); if (view === 'phrases' && draft) openEditor(); }
+function switchView(next, { notify = true, openDraft = true } = {}) {
+  if (busy || next === view) return;
+  view = next;
+  showView();
+  if (notify && state.session) Promise.resolve(call('SetActiveView', state.session, view)).catch(() => {});
+  refresh();
+  if (openDraft && view === 'phrases' && draft) openEditor();
+}
 function invalidateSearch(firstPage) {
   const version = ++queryVersion, next = context();
   wheelPreview.cancel();
@@ -251,18 +260,26 @@ function adaptPlatformHints() {
 function applyState(next, reopen = false) {
   if (!acceptPanel(state, next)) return;
   const fresh = next.session !== state.session, completed = state.loading && !next.loading;
+  const nextView = next.view === 'phrases' ? 'phrases' : 'history';
+  const viewRequested = !fresh && !!next.viewRequest && next.viewRequest !== (state.viewRequest || 0);
   // Do not retain a second copy of the first page after it enters the LRU.
   const { entries: firstEntries = [], ...metadata } = next;
   state = metadata; adaptPlatformHints(); header();
   if (reopen && fresh) {
     restore = null;
-    $('#search').value = ''; $('#clear-search').hidden = true; kind = 'all'; view = 'history'; showView();
+    $('#search').value = ''; $('#clear-search').hidden = true; kind = 'all'; view = nextView; showView();
     $$('.filters button').forEach(b => { b.classList.toggle('active', b.dataset.kind === kind); b.setAttribute('aria-pressed', b.dataset.kind === kind); });
     document.body.classList.remove('dismissed'); $('#panel').classList.remove('dismissed');
     $$('dialog[open]').forEach(d => d.close());
     requestAnimationFrame(() => $('#list').focus({ preventScroll: true }));
+  } else if (viewRequested && !busy) {
+    if ($('#action-menu').open) $('#action-menu').close();
+    if ($('#app-menu').open) $('#app-menu').close();
+    if (nextView !== view) switchView(nextView, { notify: false, openDraft: false });
+    if (!$('dialog[open]')) requestAnimationFrame(() => $('#list').focus({ preventScroll: true }));
+    return;
   }
-  if (fresh || completed) {
+  if (fresh || (completed && view === 'history')) {
     const first = !state.loading && view === 'history' && !$('#search').value.trim() && kind === 'all'
       ? { entries: firstEntries, total: state.total, offset: 0 } : undefined;
     refresh(undefined, first);
@@ -993,6 +1010,12 @@ $('#theme').onchange = async () => {
   const source = $('#theme').value;
   if (demo) { syncTheme(source); return; }
   try { await call('SetAppearance', source); } catch (e) { toast(message(e)); }
+};
+$('#start-view').onchange = async () => {
+  const mode = $('#start-view').value;
+  if (!demo) return;
+  try { applyState(await call('SetStartView', mode)); toast('默认显示已更新'); }
+  catch (e) { toast(message(e)); }
 };
 mq.addEventListener('change', applyTheme);
 api.on('clipnest:appearance', syncTheme);

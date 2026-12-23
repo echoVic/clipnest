@@ -487,3 +487,60 @@ test('a panel broadcast during a reload does not clear the search', async t => {
   assert.equal(ui.get('#search').value, 'kept');
   assert.equal(ui.get('#destination').textContent, '粘贴到 Notes');
 });
+
+test('reopening directly to phrases loads phrases while history loads in background and skips draft popup', async t => {
+  const ui = await app(t);
+  ui.views[1].onclick(); await ui.settle();
+  await ui.get('#new-phrase').onclick();
+  ui.get('#phrase-text').value = 'unsaved prompt';
+  ui.get('#phrase-text').listeners.input();
+  ui.get('#phrase-editor').close();
+  ui.calls.length = 0;
+
+  let phrasesCount = 0;
+  ui.bridge.handle = method => {
+    if (method === 'Phrases') {
+      phrasesCount++;
+      return [{ id: 'p1', excerpt: 'Prompt 1' }, { id: 'p2', excerpt: 'Prompt 2' }];
+    }
+  };
+  await ui.reopen(true);
+  ui.calls.length = 0;
+  ui.events.get('clipnest:panel')({ ...ui.state(), session: 3, loading: true, view: 'phrases', total: 0, entries: [] });
+  await ui.settle();
+  assert.equal(ui.calls.filter(c => c.method === 'Search').length, 0);
+  assert.equal(phrasesCount, 1);
+  assert.equal(ui.get('#phrase-editor').open, false, 'reopening to phrases must not pop open draft editor');
+
+  await ui.keydown('ArrowDown');
+  await ui.get('#copy-only').onclick(); await ui.settle();
+  assert.deepEqual(ui.calls.find(c => c.method === 'InsertPhrase').args, [3, 'p2', true]);
+
+  // History finishes loading in background: count updates, phrases are NOT re-queried and selection stays on p2.
+  ui.events.get('clipnest:panel')({ ...ui.state(), session: 3, loading: false, view: 'phrases', total: 100 });
+  await ui.settle();
+  assert.equal(phrasesCount, 1);
+  assert.equal(ui.get('#count').textContent, 100);
+  await ui.get('#copy-only').onclick(); await ui.settle();
+  assert.deepEqual(ui.calls.filter(c => c.method === 'InsertPhrase').at(-1).args, [3, 'p2', true]);
+});
+
+test('explicit view switch notifies backend and in-session viewRequest switches without notifying back', async t => {
+  const ui = await app(t);
+  ui.calls.length = 0;
+  ui.views[1].onclick(); await ui.settle();
+  assert.deepEqual(ui.calls.find(c => c.method === 'SetActiveView').args, [1, 'phrases']);
+
+  ui.views[0].onclick(); await ui.settle();
+  assert.deepEqual(ui.calls.filter(c => c.method === 'SetActiveView').at(-1).args, [1, 'history']);
+
+  await ui.get('#app-menu-button').onclick();
+  assert.equal(ui.get('#app-menu').open, true);
+  ui.calls.length = 0;
+  ui.events.get('clipnest:panel')({ ...ui.state(), session: 1, loading: false, view: 'phrases', viewRequest: 1 });
+  await ui.settle();
+  assert.equal(ui.get('#app-menu').open, false);
+  assert.equal(ui.calls.filter(c => c.method === 'SetActiveView').length, 0);
+  await ui.get('#copy-only').onclick(); await ui.settle();
+  assert.deepEqual(ui.calls.find(c => c.method === 'InsertPhrase').args, [1, 'phrase-exact', true]);
+});

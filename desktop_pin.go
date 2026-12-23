@@ -21,6 +21,7 @@ const (
 	toggleOpen toggleAction = iota
 	toggleFocus
 	toggleClose
+	toggleSwitchView
 )
 
 // panelToggle decides what the summon shortcut and the tray button do. A
@@ -29,6 +30,22 @@ func panelToggle(visible, pinned, focused bool) toggleAction {
 	switch {
 	case !visible:
 		return toggleOpen
+	case pinned && !focused:
+		return toggleFocus
+	default:
+		return toggleClose
+	}
+}
+
+// phrasesPanelToggle decides what the phrases global shortcut does: open
+// directly to phrases, switch an open history panel to phrases, regain focus
+// when pinned, or close when already showing phrases with focus.
+func phrasesPanelToggle(visible, pinned, focused bool, currentView string) toggleAction {
+	switch {
+	case !visible:
+		return toggleOpen
+	case currentView != startViewPhrases:
+		return toggleSwitchView
 	case pinned && !focused:
 		return toggleFocus
 	default:

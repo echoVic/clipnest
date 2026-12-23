@@ -96,22 +96,33 @@ func main() {
 	}()
 	h := store.History
 	shortcutPath := filepath.Join(dir, "shortcut.json")
-	shortcutAccelerator, shortcutErr := loadShortcutConfig(shortcutPath)
+	shortcutAccelerator, shortcutErr, phrasesShortcutAccelerator, phrasesShortcutErr := loadShortcutSettings(shortcutPath)
 	panelLayoutPath := filepath.Join(dir, panelLayoutFile)
 	panelSize, panelLayoutErr := loadPanelSize(panelLayoutPath)
 	if panelLayoutErr != nil {
 		log.Print("窗口尺寸配置读取失败：", panelLayoutErr)
 	}
+	panelViewPath := filepath.Join(dir, panelViewFile)
+	panelViewCfg, panelViewErr := loadPanelViewConfig(panelViewPath)
+	if panelViewErr != nil {
+		log.Print("默认显示配置读取失败：", panelViewErr)
+	}
 	d := &Desktop{h: h, p: store.Phrases, storage: store, lastRevision: -2, stop: make(chan struct{}),
-		shortcutPath: shortcutPath, shortcutAccelerator: shortcutAccelerator,
+		shortcutPath: shortcutPath, shortcutAccelerator: shortcutAccelerator, phrasesShortcutAccelerator: phrasesShortcutAccelerator,
 		panelLayoutPath: panelLayoutPath, panelSize: panelSize,
-		data: dataDirInfo{dir: dir, defaultDir: defaultDir, fixed: choice.fixed, notice: data.notice}}
+		panelViewPath: panelViewPath, startView: panelViewCfg.StartView, lastView: panelViewCfg.LastView,
+		currentView: resolveStartView(panelViewCfg.StartView, panelViewCfg.LastView),
+		data:        dataDirInfo{dir: dir, defaultDir: defaultDir, fixed: choice.fixed, notice: data.notice}}
 	if phraseAccelerator(runtime.GOOS, 1) != "" {
 		d.deleteBoundPhrase = d.deletePhraseAndShortcut
 	}
 	if shortcutErr != nil {
 		log.Print("快捷键配置读取失败：", shortcutErr)
 		d.shortcutNotice = shortcutConfigNotice(shortcutErr)
+	}
+	if phrasesShortcutErr != nil {
+		log.Print("常用语快捷键配置读取失败：", phrasesShortcutErr)
+		d.phrasesShortcutNotice = phrasesShortcutConfigNotice(phrasesShortcutErr)
 	}
 	mygo.Use(updater.New(updater.Options{Interval: 4 * time.Hour}))
 	mygo.SetFrontend(web)
@@ -139,6 +150,7 @@ func main() {
 	})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		d.flushPanelSize()
+		d.flushPanelView()
 		if err := h.Save(); err != nil {
 			log.Printf("saving history on quit: %v", err)
 		}

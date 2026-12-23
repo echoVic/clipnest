@@ -18,8 +18,10 @@ type ImportResult struct {
 	Pruned                          int
 	// Settings says whether the file's settings were imported. Shortcut is
 	// its summon shortcut for the desktop to register, "" for none.
-	Settings bool
-	Shortcut string
+	Settings        bool
+	Shortcut        string
+	PhrasesShortcut string
+	StartView       string
 	// Problems are the settings left out or not saved after the commit.
 	Problems []string
 }
@@ -154,6 +156,7 @@ func (s *Storage) importFile(path string, withSettings bool, beforeCommit func()
 	db.policy.Store(&policy)
 	db.imageText.Store(settings.ImageText)
 	result.Settings = true
+	result.StartView = settings.StartView
 	if err := s.Privacy.Save(settings.Privacy); err != nil {
 		result.Problems = append(result.Problems, "隐私设置没能保存："+err.Error())
 	}
@@ -162,10 +165,25 @@ func (s *Storage) importFile(path string, withSettings bool, beforeCommit func()
 			result.Problems = append(result.Problems, "排除的应用没能保存："+err.Error())
 		}
 		var reserved reservedShortcutError
-		if _, err := parseShortcutBinding(runtime.GOOS, settings.Shortcut); errors.As(err, &reserved) {
-			result.Problems = append(result.Problems, "没有导入快捷键 "+reserved.label+"：它与 Clipnest 的粘贴功能冲突，不能设成唤起快捷键")
-		} else {
-			result.Shortcut = settings.Shortcut
+		var mainAcc string
+		if settings.Shortcut != "" {
+			if binding, err := parseShortcutBinding(runtime.GOOS, settings.Shortcut); errors.As(err, &reserved) {
+				result.Problems = append(result.Problems, "没有导入快捷键 "+reserved.label+"：它与 Clipnest 的粘贴功能冲突，不能设成唤起快捷键")
+			} else if err == nil {
+				mainAcc = binding.Accelerator
+				result.Shortcut = settings.Shortcut
+			}
+		}
+		if settings.PhrasesShortcut != "" {
+			if binding, err := parseShortcutBinding(runtime.GOOS, settings.PhrasesShortcut); errors.As(err, &reserved) {
+				result.Problems = append(result.Problems, "没有导入常用语快捷键 "+reserved.label+"：它与 Clipnest 的粘贴功能冲突，不能设成唤起快捷键")
+			} else if err == nil {
+				if mainAcc != "" && binding.Accelerator == mainAcc {
+					result.Problems = append(result.Problems, "没有导入常用语快捷键 "+binding.Label+"：它与唤起面板快捷键重复")
+				} else {
+					result.PhrasesShortcut = settings.PhrasesShortcut
+				}
+			}
 		}
 	}
 	return result, nil

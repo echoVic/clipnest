@@ -122,10 +122,10 @@ func TestImportDialogWarnsBeforeImportingACommonShortcut(t *testing.T) {
 	plan := ImportPlan{
 		New:      1,
 		Manifest: exportManifest{App: "0.1.19", Platform: runtime.GOOS},
-		Settings: &exportSettings{Platform: runtime.GOOS, Shortcut: "Alt+Tab"},
+		Settings: &exportSettings{Platform: runtime.GOOS, Shortcut: "Alt+Tab", PhrasesShortcut: "Ctrl+Tab"},
 	}
-	if detail := importDialog(plan, "settings.zip").Detail; !strings.Contains(detail, "导入的唤起快捷键 "+binding.Label+" 可能影响其他应用") {
-		t.Fatalf("import confirmation did not warn about the shortcut: %s", detail)
+	if detail := importDialog(plan, "settings.zip").Detail; !strings.Contains(detail, "导入的唤起快捷键 "+binding.Label+" 可能影响其他应用") || !strings.Contains(detail, "导入的常用语快捷键") {
+		t.Fatalf("import confirmation did not warn about the shortcuts: %s", detail)
 	}
 	plan.Settings.Platform = "another-platform"
 	if detail := importDialog(plan, "settings.zip").Detail; strings.Contains(detail, "可能影响其他应用") {

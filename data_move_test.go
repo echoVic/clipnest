@@ -45,7 +45,10 @@ func movableStorage(t *testing.T) (*Storage, string) {
 	if err := s.Privacy.Save(settings); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "shortcut.json"), []byte(`{"version":1,"accelerator":"Alt+V"}`+"\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "shortcut.json"), []byte(`{"version":1,"accelerator":"Alt+V","phrasesAccelerator":"Alt+P"}`+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, panelViewFile), []byte(`{"version":1,"startView":"last","lastView":"phrases"}`+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	return s, dir
@@ -117,7 +120,7 @@ func TestMoveToCopiesEverything(t *testing.T) {
 	if got, want := tableCounts(t, target), tableCounts(t, old); !reflect.DeepEqual(got, want) || got["history_ocr"] == 0 {
 		t.Fatalf("rows: %v, want %v", got, want)
 	}
-	for _, name := range []string{"excluded-apps.json", "privacy.json", "shortcut.json"} {
+	for _, name := range []string{"excluded-apps.json", "privacy.json", "shortcut.json", panelViewFile} {
 		a, errA := os.ReadFile(filepath.Join(old, name))
 		b, errB := os.ReadFile(filepath.Join(target, name))
 		if errA != nil || errB != nil || !bytes.Equal(a, b) {

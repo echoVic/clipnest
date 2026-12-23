@@ -227,3 +227,85 @@ func TestShortcutConfigReplacesASavedPasteCombination(t *testing.T) {
 		t.Fatal(notice)
 	}
 }
+
+func TestShortcutSettingsRoundTripAndIsolation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shortcut.json")
+	if err := saveShortcutSettings(path, "Ctrl+Shift+V", "Ctrl+Shift+P"); err != nil {
+		t.Fatal(err)
+	}
+	mainAcc, mainErr, phrasesAcc, phrasesErr := loadShortcutSettings(path)
+	if mainErr != nil || phrasesErr != nil || mainAcc != "Ctrl+Shift+V" || phrasesAcc != "Ctrl+Shift+P" {
+		t.Fatalf("round-trip failed: main=%q (%v) phrases=%q (%v)", mainAcc, mainErr, phrasesAcc, phrasesErr)
+	}
+
+	// Duplicate shortcuts are rejected on save and isolated on load.
+	if err := saveShortcutSettings(path, "Ctrl+Shift+V", "Ctrl+Shift+V"); err == nil {
+		t.Fatal("saved duplicate main and phrases shortcuts")
+	}
+	if err := writePrivateJSON(path, shortcutConfig{Version: shortcutConfigVersion, Accelerator: "Ctrl+Shift+V", PhrasesAccelerator: "Ctrl+Shift+V"}); err != nil {
+		t.Fatal(err)
+	}
+	mainAcc, mainErr, phrasesAcc, phrasesErr = loadShortcutSettings(path)
+	if mainErr != nil || mainAcc != "Ctrl+Shift+V" || phrasesAcc != "" || phrasesErr == nil {
+		t.Fatalf("duplicate isolation failed: main=%q (%v) phrases=%q (%v)", mainAcc, mainErr, phrasesAcc, phrasesErr)
+	}
+
+	// A bad or reserved phrases shortcut does not break a valid main shortcut.
+	if paste := pasteAccelerator(); paste != "" {
+		if err := writePrivateJSON(path, shortcutConfig{Version: shortcutConfigVersion, Accelerator: "Alt+V", PhrasesAccelerator: paste}); err != nil {
+			t.Fatal(err)
+		}
+		mainAcc, mainErr, phrasesAcc, phrasesErr = loadShortcutSettings(path)
+		if mainErr != nil || mainAcc != "Alt+V" || phrasesAcc != "" || !errors.As(phrasesErr, new(reservedShortcutError)) {
+			t.Fatalf("reserved phrases isolation failed: main=%q (%v) phrases=%q (%v)", mainAcc, mainErr, phrasesAcc, phrasesErr)
+		}
+		if notice := phrasesShortcutConfigNotice(phrasesErr); notice == "" || notice == shortcutConfigNotice(phrasesErr) {
+			t.Fatalf("unexpected phrases notice: %q", notice)
+		}
+	}
+
+	// Clearing phrases keeps main; clearing both removes the file.
+	if err := saveShortcutSettings(path, "", "Ctrl+Shift+P"); err != nil {
+		t.Fatal(err)
+	}
+	mainAcc, mainErr, phrasesAcc, phrasesErr = loadShortcutSettings(path)
+	if mainErr != nil || phrasesErr != nil || mainAcc != "" || phrasesAcc != "Ctrl+Shift+P" {
+		t.Fatalf("phrases-only load failed: main=%q (%v) phrases=%q (%v)", mainAcc, mainErr, phrasesAcc, phrasesErr)
+	}
+	if err := saveShortcutSettings(path, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected empty shortcut settings to remove file, stat=%v", err)
+	}
+}
+
+func TestReplaceOptionalShortcutClearsAndPreservesOnFailure(t *testing.T) {
+	for _, failure := range []string{"none", "save", "afterRename"} {
+		t.Run(failure, func(t *testing.T) {
+			registered := map[string]bool{"Ctrl+Shift+P": true}
+			ops := shortcutOps{
+				register:   func(string, func()) error { t.Fatal("should not register when clearing"); return nil },
+				unregister: func(acc string) { delete(registered, acc) },
+				save: func(_, _ string) error {
+					switch failure {
+					case "save":
+						return errors.New("disk full")
+					case "afterRename":
+						return &replacedWriteError{errors.New("dir sync failed")}
+					default:
+						return nil
+					}
+				},
+			}
+			committed, err := replaceOptionalShortcut("Ctrl+Shift+P", "", "shortcut.json", func() {}, ops)
+			wantCommit := failure == "none" || failure == "afterRename"
+			if committed != wantCommit || (err == nil) != (failure == "none") {
+				t.Fatalf("committed=%v err=%v", committed, err)
+			}
+			if registered["Ctrl+Shift+P"] == wantCommit {
+				t.Fatalf("wrong registration state after clear: %v", registered)
+			}
+		})
+	}
+}
