@@ -2,7 +2,7 @@
   "name": "Clipnest",
   "slug": "clipnest",
   "identifier": "app.clipnest.desktop",
-  "version": "0.1.23",
+  "version": "0.1.24",
   "license": "MIT",
   "frontendDist": "web",
   "out": "build",
@@ -14,7 +14,7 @@
     },
     "signingIdentity": "Developer ID Application: Zijie Hu (8LH7PFQJ89)",
     "notarize": {
-      "keychainProfile": "notary"
+      "keychainProfile": "clipnest-notary"
     }
   },
   "windows": {
